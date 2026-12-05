@@ -7,9 +7,29 @@ import useAuthStore from "../../../store/useAuthStore";
 import { isAdminRole } from "../../../utils/authAccess";
 import { getNotificationsApi, markNotificationReadApi, } from "../../../api/notificationApi";
 
-export function resolveStageRedirection(rawStatusCode, title = "", message = "") {
+export function resolveStageRedirection(rawStatusCode, title = "", message = "", type = "") {
   const code = String(rawStatusCode || "").toUpperCase();
+  const notifType = String(type || "").toUpperCase();
   const text = `${title} ${message}`.toLowerCase();
+
+  if (notifType === "ADVISOR_UNASSIGNED_ALERT" || text.includes("unassigned gate entry")) {
+    return {
+      path: "/gate-entry",
+      state: { scope: "unassigned" },
+      stageTitle: "Unassigned Gate Entry",
+      targetLabel: "Unassigned Gate Entries",
+      isAssignment: true,
+    };
+  }
+  if (code === "JOB_CARD_PENDING" || text.includes("job card pending")) {
+    return {
+      path: "/gate-entry",
+      state: { scope: "all" },
+      stageTitle: "Job Card Pending",
+      targetLabel: "Vehicle Entry Queue",
+      isAssignment: true,
+    };
+  }
 
   // 1. Assignment Pending Stages -> Redirect to /assign-mechanic with department tab
   if (code === "MECHANICAL_ASSIGNMENT_PENDING" || text.includes("mechanical assignment")) {
@@ -186,7 +206,7 @@ function normalizeNotification(n) {
 }
 
 function getGroupKey(item) {
-  const redirection = resolveStageRedirection(item.statusCode, item.title, item.message);
+  const redirection = resolveStageRedirection(item.statusCode, item.title, item.message, item.type);
   return item.statusCode || redirection.stageTitle || item.type || "ALERT";
 }
 
@@ -196,7 +216,8 @@ function mergeItemIntoGroups(groupsList, item) {
   const redirection = resolveStageRedirection(
     normalized.statusCode,
     normalized.title,
-    normalized.message
+    normalized.message,
+    normalized.type
   );
 
   const list = [...groupsList];
@@ -303,7 +324,7 @@ export default function NotificationPopup() {
     }
     const redirection =
       current?.redirection ||
-      resolveStageRedirection(current?.statusCode, current?.title, current?.message);
+      resolveStageRedirection(current?.statusCode, current?.title, current?.message, current?.type);
 
     setOpen(false);
     setTimeout(() => {

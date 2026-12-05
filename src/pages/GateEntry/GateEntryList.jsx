@@ -1,9 +1,27 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { Box, Card, IconButton, Menu, MenuItem, Modal, Typography, TextField, Grid, Select, Tabs, Tab, Chip } from '@mui/material';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
+import {
+  Box,
+  Card,
+  IconButton,
+  Menu,
+  MenuItem,
+  Modal,
+  Typography,
+  TextField,
+  Grid,
+  Select,
+  Tabs,
+  Tab,
+  Chip,
+  Tooltip,
+  FormControl,
+  InputLabel,
+  CircularProgress
+} from '@mui/material';
 import DataTable from '../../components/common/DataTable';
 import DateFilter from '../../components/common/DateFilter';
-import { Plus, LogIn, Eye, LogOut, MoreVertical } from 'lucide-react';
+import { Plus, LogIn, Eye, LogOut, MoreVertical, UserPlus } from 'lucide-react';
 import StatusBadge from '../../components/common/StatusBadge';
 import Button from '../../components/common/Button';
 import SearchBar from '../../components/common/SearchBar';
@@ -14,17 +32,40 @@ import { toastSuccess, toastError } from '../../notifications/toast';
 import { gateEntryApi } from '../../api/gateEntryApi';
 import { usePermissions } from '../../hooks/usePermissions';
 import useAuthStore from '../../store/useAuthStore';
+import { socket } from '../../socket/socket';
+
+const ASSIGN_ADVISOR_ROLES = new Set([
+  'admin',
+  'super-admin',
+  'super_admin',
+  'managing-director',
+  'managing_director',
+  'md',
+  'manager',
+  'floor-supervisor',
+  'floor_supervisor',
+  'floor',
+  'mechanical-supervisor',
+  'mechanical_supervisor',
+  'body-shop-supervisor',
+  'body_shop_supervisor',
+  'bodyshop-supervisor',
+  'bodyshop_supervisor'
+]);
 
 export default function GateEntryList({ onAddClick, onViewClick, onEntryClick }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuthStore();
   const { canRead, canCreate, canUpdate } = usePermissions();
   const canReadGateEntry = canRead('/gate-entry');
   const canCreateGateEntry = canCreate('/gate-entry');
   const canUpdateGateEntry = canUpdate('/gate-entry');
 
-  const isAdvisor = user?.role?.slug && ['crm-team', 'crm_team', 'advisor', 'service-advisor'].includes(user.role.slug.toLowerCase().replace(/_/g, '-'));
-  const [scope, setScope] = useState(isAdvisor ? 'my' : 'all');
+  const roleSlug = String(user?.role?.slug || user?.roleSlug || '').trim().toLowerCase();
+  const isAdvisor = ['crm-team', 'crm_team', 'advisor', 'service-advisor', 'service_advisor'].includes(roleSlug);
+  const canAssignAdvisor = canUpdateGateEntry && ASSIGN_ADVISOR_ROLES.has(roleSlug);
+  const [scope, setScope] = useState(location.state?.scope || (isAdvisor ? 'my' : 'all'));
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -46,6 +87,48 @@ export default function GateEntryList({ onAddClick, onViewClick, onEntryClick })
 
   const [anchorEl, setAnchorEl] = useState(null);
   const [selectedEntry, setSelectedEntry] = useState(null);
+
+  const [showAssignModal, setShowAssignModal] = useState(false);
+  const [assignTarget, setAssignTarget] = useState(null);
+  const [advisorsList, setAdvisorsList] = useState([]);
+  const [loadingAdvisors, setLoadingAdvisors] = useState(false);
+  const [selectedAdvisorId, setSelectedAdvisorId] = useState('');
+  const [submittingAssign, setSubmittingAssign] = useState(false);
+
+  const openAssignModal = async (row) => {
+    setAssignTarget(row);
+    setSelectedAdvisorId(row.assignedAdvisor?.id ? String(row.assignedAdvisor.id) : '');
+    setShowAssignModal(true);
+    try {
+      setLoadingAdvisors(true);
+      const res = await gateEntryApi.listAdvisors({ locationId: row.locationId });
+      setAdvisorsList(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      toastError(err?.message || 'Failed to load advisors');
+      setAdvisorsList([]);
+    } finally {
+      setLoadingAdvisors(false);
+    }
+  };
+
+  const handleAssignSubmit = async (e) => {
+    e.preventDefault();
+    if (!assignTarget || !selectedAdvisorId) return;
+    try {
+      setSubmittingAssign(true);
+      await gateEntryApi.assignAdvisor(assignTarget.id, {
+        advisorId: Number(selectedAdvisorId)
+      });
+      toastSuccess(`Advisor assigned for ${assignTarget.vehicleNumber}`);
+      setShowAssignModal(false);
+      setAssignTarget(null);
+      fetchEntries();
+    } catch (err) {
+      toastError(err?.message || 'Failed to assign advisor');
+    } finally {
+      setSubmittingAssign(false);
+    }
+  };
 
   const handleMenuClick = (event, row) => {
     event.stopPropagation();
@@ -100,7 +183,24 @@ export default function GateEntryList({ onAddClick, onViewClick, onEntryClick })
   };
 
   useEffect(() => {
+    if (location.state?.scope) {
+      setScope(location.state.scope);
+      setPage(0);
+    }
+  }, [location.state?.scope]);
+
+  useEffect(() => {
     fetchEntries();
+  }, [page, limit, debSearch, statusFilter, serviceTypeFilter, fromDate, toDate, scope]);
+
+  useEffect(() => {
+    const handleAssigned = () => {
+      fetchEntries();
+    };
+    socket.on('gate-entry-assigned', handleAssigned);
+    return () => {
+      socket.off('gate-entry-assigned', handleAssigned);
+    };
   }, [page, limit, debSearch, statusFilter, serviceTypeFilter, fromDate, toDate, scope]);
 
   const columns = [
@@ -205,9 +305,37 @@ export default function GateEntryList({ onAddClick, onViewClick, onEntryClick })
         }
 
         const canVehicleExit = row.canExit !== false;
+        const hasJobCards = Array.isArray(row.jobCards) && row.jobCards.length > 0;
+        const isAssignedRow = Boolean(row.assignedAdvisor?.id);
 
         return (
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1 }}>
+            {canAssignAdvisor && !hasJobCards && (
+              <Tooltip title={isAssignedRow ? 'Reassign Advisor' : 'Assign Advisor'}>
+                <span>
+                  <IconButton
+                    size="small"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openAssignModal(row);
+                    }}
+                    sx={{
+                      bgcolor: isAssignedRow ? '#EEF2FF' : '#FFFBEB',
+                      color: isAssignedRow ? '#4F46E5' : '#D97706',
+                      border: '1px solid',
+                      borderColor: isAssignedRow ? '#C7D2FE' : '#FCD34D',
+                      borderRadius: '8px',
+                      p: 0.75,
+                      '&:hover': {
+                        bgcolor: isAssignedRow ? '#E0E7FF' : '#FEF3C7',
+                      }
+                    }}
+                  >
+                    <UserPlus size={16} />
+                  </IconButton>
+                </span>
+              </Tooltip>
+            )}
             <Tooltip
               title={
                 !canVehicleExit
@@ -442,6 +570,72 @@ export default function GateEntryList({ onAddClick, onViewClick, onEntryClick })
                   {submittingExit ? 'Confirming...' : 'Confirm Exit'}
                 </Button>
               )}
+            </Box>
+          </form>
+        </Box>
+      </Modal>
+      <Modal open={showAssignModal} onClose={() => setShowAssignModal(false)}>
+        <Box sx={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: 420, maxWidth: '92vw', bgcolor: 'background.paper', borderRadius: 3, boxShadow: 24, outline: 'none' }}>
+          <Box sx={{ p: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
+            <Typography variant="h6" fontWeight={700}>
+              {assignTarget?.assignedAdvisor?.id ? 'Reassign Advisor' : 'Assign Advisor'}
+            </Typography>
+          </Box>
+          <form onSubmit={handleAssignSubmit} noValidate>
+            <Box sx={{ p: 3 }}>
+              {assignTarget && (
+                <Box sx={{ mb: 2.5, p: 2, bgcolor: '#F9FAFB', borderRadius: 2, border: '1px solid #E5E7EB' }}>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, textTransform: 'uppercase' }}>
+                    Gate Entry Details
+                  </Typography>
+                  <Typography variant="subtitle1" fontWeight={700} sx={{ mt: 0.5 }}>
+                    {assignTarget.vehicleNumber}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {assignTarget.makeModel} • {assignTarget.ownerName}
+                  </Typography>
+                  <Typography variant="caption" sx={{ display: 'block', mt: 1, color: '#475569', fontWeight: 600 }}>
+                    Current Advisor: {assignTarget.assignedAdvisorName || 'Unassigned'}
+                  </Typography>
+                </Box>
+              )}
+
+              {loadingAdvisors ? (
+                <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+                  <CircularProgress size={24} />
+                </Box>
+              ) : (
+                <FormControl fullWidth size="small">
+                  <InputLabel id="assign-advisor-label">Select Advisor</InputLabel>
+                  <Select
+                    labelId="assign-advisor-label"
+                    label="Select Advisor"
+                    value={selectedAdvisorId}
+                    onChange={(e) => setSelectedAdvisorId(e.target.value)}
+                    required
+                  >
+                    {advisorsList.length === 0 ? (
+                      <MenuItem value="" disabled>No active advisors found for this location</MenuItem>
+                    ) : (
+                      advisorsList.map((adv) => (
+                        <MenuItem key={adv.id} value={String(adv.id)}>
+                          {adv.fullName} — {adv.pendingCount} pending ({adv.loggedInToday ? 'Online today' : 'Not logged in yet'})
+                        </MenuItem>
+                      ))
+                    )}
+                  </Select>
+                </FormControl>
+              )}
+            </Box>
+            <Box sx={{ p: 2, borderTop: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+              <Button variant="secondary" type="button" onClick={() => setShowAssignModal(false)}>Cancel</Button>
+              <Button
+                variant="primary"
+                type="submit"
+                disabled={submittingAssign || loadingAdvisors || !selectedAdvisorId}
+              >
+                {submittingAssign ? 'Saving...' : (assignTarget?.assignedAdvisor?.id ? 'Reassign' : 'Assign')}
+              </Button>
             </Box>
           </form>
         </Box>

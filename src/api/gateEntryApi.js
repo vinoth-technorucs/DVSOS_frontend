@@ -20,6 +20,12 @@ export const gateEntryApi = {
   submitExit: async (id, data) => {
     return await axiosInstance.put(ENDPOINTS.GATE_ENTRY.EXIT(id), data);
   },
+  listAdvisors: async (params) => {
+    return await axiosInstance.get(ENDPOINTS.GATE_ENTRY.ADVISORS, { params });
+  },
+  assignAdvisor: async (id, data) => {
+    return await axiosInstance.put(ENDPOINTS.GATE_ENTRY.ASSIGN_ADVISOR(id), data);
+  },
   exportExcel: async (params) => {
     return await axiosInstance.get(ENDPOINTS.GATE_ENTRY.LIST, {
       params: { ...params, export: 'true' },

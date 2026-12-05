@@ -33,6 +33,8 @@ export const ENDPOINTS = {
     UPDATE: (id) => `/gate-entries/update/${id}`,
     EXIT: (id) => `/gate-entries/exit/${id}`,
     TODAY: '/gate-entries/today',
+    ADVISORS: '/gate-entries/advisors',
+    ASSIGN_ADVISOR: (id) => `/gate-entries/${id}/assign-advisor`,
   },
 
   // Job Cards
