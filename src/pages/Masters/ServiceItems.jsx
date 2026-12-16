@@ -1,9 +1,24 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Box, Card, IconButton, Menu, MenuItem, Typography, Tooltip } from '@mui/material';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  Box,
+  Card,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  List,
+  ListItem,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Typography,
+  Tooltip
+} from '@mui/material';
 import DataTable from '../../components/common/DataTable';
 import Button from '../../components/common/Button';
 import PageHeader from '../../components/shared/PageHeader';
-import { Plus, Edit, Trash2, MoreVertical, FileSpreadsheet, Download, Upload, ChevronDown } from 'lucide-react';
+import { Plus, Edit, Trash2, FileSpreadsheet, Download, Upload, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../../config/routes';
 import ConfirmDeleteDialog from '../../components/common/ConfirmDeleteDialog';
@@ -11,7 +26,15 @@ import { formatCurrency } from '../../utils/formatters';
 import RHFSwitch from '../../components/form/RHFSwitch';
 import SearchBar from '../../components/common/SearchBar';
 import { toastSuccess, toastError, toastInfo, toastWarning } from '../../notifications/toast';
-import { getServiceItemsApi, updateServiceItemStatusApi, importServiceItemsApi, exportServiceItemsTemplateApi } from '../../api/adminServiceItemApi';
+import {
+  getServiceItemsApi,
+  updateServiceItemStatusApi,
+  deleteServiceItemApi,
+  bulkDeleteServiceItemsApi,
+  importServiceItemsApi,
+  exportServiceItemsApi,
+  exportServiceItemsTemplateApi
+} from '../../api/adminServiceItemApi';
 import { downloadExcelFile } from '../../utils/excelExport';
 import StatusFilter from '../../components/common/StatusFilter';
 import { usePermissions } from '../../hooks/usePermissions';
@@ -26,53 +49,50 @@ export default function ServiceItems() {
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [totalCount, setTotalCount] = useState(0);
   const [statusFilter, setStatusFilter] = useState('');
-  const { canCreate, canUpdate } = usePermissions();
+  const { canRead, canCreate, canUpdate, canDelete } = usePermissions();
+  const canReadItems = canRead('/master-items');
   const canCreateItems = canCreate('/master-items');
   const canUpdateItems = canUpdate('/master-items');
+  const canDeleteItems = canDelete('/master-items') || canUpdateItems;
+  const canUploadExcel = canCreateItems || canUpdateItems;
+  const canShowExcelMenu = canReadItems || canUploadExcel;
 
-  const [anchorEl, setAnchorEl] = useState(null);
   const [excelAnchorEl, setExcelAnchorEl] = useState(null);
-  const [selectedItem, setSelectedItem] = useState(null);
-  const [deleteItem, setDeleteItem] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [summaryDialog, setSummaryDialog] = useState(null);
 
-  useEffect(() => {
-    const fetchItems = async () => {
-      try {
-        setLoading(true);
-        const params = { page: page + 1, limit: rowsPerPage };
-        if (search) params.search = search;
-        if (statusFilter === 'ACTIVE') params.isActive = true;
-        else if (statusFilter === 'INACTIVE') params.isActive = false;
-        else params.isActive = 'all';
-
-        const res = await getServiceItemsApi(params);
-        if (res?.success) {
-          setItems(res.data.serviceItems || []);
-          setTotalCount(res.meta?.total || 0);
-        }
-      } catch (error) {
-        toastError(error?.response?.data?.message || 'Failed to fetch service items');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    const timer = setTimeout(() => {
-      fetchItems();
-    }, 300);
-    return () => clearTimeout(timer);
+  const buildFilterParams = useCallback((targetPage = page + 1) => {
+    const params = { page: targetPage, limit: rowsPerPage };
+    if (search) params.search = search;
+    if (statusFilter === 'ACTIVE') params.isActive = true;
+    else if (statusFilter === 'INACTIVE') params.isActive = false;
+    else params.isActive = 'all';
+    return params;
   }, [page, rowsPerPage, search, statusFilter]);
 
-  const handleMenuClick = (event, row) => {
-    event.stopPropagation();
-    setAnchorEl(event.currentTarget);
-    setSelectedItem(row);
-  };
+  const fetchItems = useCallback(async (targetPage = page + 1) => {
+    try {
+      setLoading(true);
+      const res = await getServiceItemsApi(buildFilterParams(targetPage));
+      if (res?.success) {
+        setItems(res.data.serviceItems || []);
+        setTotalCount(res.meta?.total || 0);
+      }
+    } catch (error) {
+      toastError(error?.response?.data?.message || 'Failed to fetch service items');
+    } finally {
+      setLoading(false);
+    }
+  }, [buildFilterParams, page]);
 
-  const handleMenuClose = () => {
-    setAnchorEl(null);
-    setSelectedItem(null);
-  };
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchItems(page + 1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [fetchItems, page]);
 
   const handleExcelMenuOpen = (event) => {
     setExcelAnchorEl(event.currentTarget);
@@ -80,6 +100,24 @@ export default function ServiceItems() {
 
   const handleExcelMenuClose = () => {
     setExcelAnchorEl(null);
+  };
+
+  const handleExportItems = async () => {
+    handleExcelMenuClose();
+    try {
+      toastInfo('Preparing service items export...');
+      const exportParams = {};
+      if (search) exportParams.search = search;
+      if (statusFilter === 'ACTIVE') exportParams.isActive = true;
+      else if (statusFilter === 'INACTIVE') exportParams.isActive = false;
+      else exportParams.isActive = 'all';
+
+      const res = await exportServiceItemsApi(exportParams);
+      downloadExcelFile(res, 'service_items_export.xlsx');
+      toastSuccess('Service items exported successfully!');
+    } catch (error) {
+      toastError(error?.response?.data?.message || 'Failed to export service items');
+    }
   };
 
   const handleDownloadTemplate = async () => {
@@ -106,34 +144,39 @@ export default function ServiceItems() {
 
     try {
       setLoading(true);
-      toastInfo(`Importing "${file.name}"...`);
+      toastInfo(`Processing "${file.name}"...`);
       const res = await importServiceItemsApi(file);
       if (res?.success) {
-        const { importedCount, skippedCount, errors } = res.data || {};
+        const {
+          createdCount = 0,
+          updatedCount = 0,
+          unchangedCount = 0,
+          skippedCount = 0,
+          errors = []
+        } = res.data || {};
+        const summaryParts = [
+          `${createdCount} added`,
+          `${updatedCount} updated`,
+          unchangedCount > 0 ? `${unchangedCount} unchanged` : null,
+          skippedCount > 0 ? `${skippedCount} skipped` : null
+        ].filter(Boolean);
+
         if (skippedCount > 0) {
-          toastWarning(`Import Result: ${importedCount || 0} added, ${skippedCount} skipped.`);
-          // Show separate toasts for the errors (limit to 3 to prevent screen flooding)
-          if (Array.isArray(errors)) {
-            errors.slice(0, 3).forEach(err => toastWarning(err));
-            if (errors.length > 3) {
-              toastWarning(`...and ${errors.length - 3} more errors.`);
-            }
+          toastWarning(`Excel upload completed: ${summaryParts.join(', ')}.`);
+          if (Array.isArray(errors) && errors.length > 0) {
+            setSummaryDialog({
+              title: 'Excel Upload Summary',
+              subtitle: `Upload processed: ${summaryParts.join(', ')}.`,
+              items: errors
+            });
           }
         } else {
-          toastSuccess(`Imported ${importedCount || 0} service item(s) successfully!`);
+          toastSuccess(`Excel upload completed: ${summaryParts.join(', ')}.`);
         }
-        setPage(0);
-        const params = { page: 1, limit: rowsPerPage };
-        if (search) params.search = search;
-        if (statusFilter === 'ACTIVE') params.isActive = true;
-        else if (statusFilter === 'INACTIVE') params.isActive = false;
-        else params.isActive = 'all';
 
-        const listRes = await getServiceItemsApi(params);
-        if (listRes?.success) {
-          setItems(listRes.data.serviceItems || []);
-          setTotalCount(listRes.meta?.total || 0);
-        }
+        setSelectedIds([]);
+        setPage(0);
+        await fetchItems(1);
       }
     } catch (error) {
       toastError(error?.response?.data?.message || 'Failed to import service items file');
@@ -143,29 +186,63 @@ export default function ServiceItems() {
     }
   };
 
-  const handleDelete = () => {
-    setDeleteItem(selectedItem);
-    handleMenuClose();
-  };
-
   const getEditPath = (item) => {
     const identifier = item?.slug || item?.id;
     return ROUTES.ADMIN_MASTER_ITEMS_EDIT.replace(':slug', identifier);
   };
 
   const confirmDelete = async () => {
-    if (deleteItem) {
-      try {
-        const res = await updateServiceItemStatusApi(deleteItem.id, { isActive: false });
+    if (!deleteTarget) return;
+
+    try {
+      setDeleting(true);
+      if (deleteTarget.mode === 'single') {
+        const item = deleteTarget.item;
+        const res = await deleteServiceItemApi(item.id);
         if (res?.success) {
-          toastSuccess(`Service Item "${deleteItem.name}" deactivated successfully.`);
-          setItems(prev => prev.map(s => s.id === deleteItem.id ? { ...s, isActive: false } : s));
+          toastSuccess(`Service Item "${item.name}" deleted successfully.`);
+          setSelectedIds((prev) => prev.filter((id) => id !== item.id));
+          await fetchItems(page + 1);
         }
-      } catch (error) {
-        toastError(error?.response?.data?.message || 'Failed to deactivate service item');
-      } finally {
-        setDeleteItem(null);
+      } else if (deleteTarget.mode === 'bulk') {
+        const idsToDelete = [...selectedIds];
+        const res = await bulkDeleteServiceItemsApi(idsToDelete);
+        if (res?.success) {
+          const {
+            deletedCount = 0,
+            deletedIds = [],
+            skippedCount = 0,
+            skipped = []
+          } = res.data || {};
+          const deletedSet = new Set(deletedIds);
+          setSelectedIds((prev) => prev.filter((id) => !deletedSet.has(id)));
+
+          if (deletedCount > 0 && skippedCount === 0) {
+            toastSuccess(`${deletedCount} service item(s) deleted successfully.`);
+          } else if (deletedCount > 0 && skippedCount > 0) {
+            toastWarning(`Deleted ${deletedCount} item(s); ${skippedCount} item(s) skipped.`);
+          } else {
+            toastWarning('No selected service items could be deleted.');
+          }
+
+          if (Array.isArray(skipped) && skipped.length > 0) {
+            setSummaryDialog({
+              title: 'Bulk Delete Summary',
+              subtitle: `Deleted ${deletedCount} item(s), skipped ${skippedCount} item(s).`,
+              items: skipped.map((entry) =>
+                `${entry.name || `ID #${entry.id}`}: ${entry.reason}`
+              )
+            });
+          }
+
+          await fetchItems(page + 1);
+        }
       }
+    } catch (error) {
+      toastError(error?.response?.data?.message || 'Failed to delete service item');
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
     }
   };
 
@@ -174,7 +251,7 @@ export default function ServiceItems() {
       const res = await updateServiceItemStatusApi(id, { isActive: newStatus });
       if (res?.success) {
         toastSuccess('Service Item status updated successfully!');
-        setItems(prev => prev.map(s => s.id === id ? { ...s, isActive: newStatus } : s));
+        setItems((prev) => prev.map((s) => (s.id === id ? { ...s, isActive: newStatus } : s)));
       }
     } catch (error) {
       toastError(error?.response?.data?.message || 'Failed to update status');
@@ -216,55 +293,86 @@ export default function ServiceItems() {
         )
       )
     },
-    ...(canUpdateItems ? [{
+    ...((canUpdateItems || canDeleteItems) ? [{
       header: 'Actions',
       render: (row) => (
-        <Tooltip title="Edit">
-          <IconButton
-            size="small"
-            color="primary"
-            onClick={(e) => {
-              e.stopPropagation();
-              navigate(getEditPath(row));
-            }}
-          >
-            <Edit size={16} />
-          </IconButton>
-        </Tooltip>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          {canUpdateItems && (
+            <Tooltip title="Edit">
+              <IconButton
+                size="small"
+                color="primary"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate(getEditPath(row));
+                }}
+              >
+                <Edit size={16} />
+              </IconButton>
+            </Tooltip>
+          )}
+          {canDeleteItems && (
+            <Tooltip title="Delete">
+              <IconButton
+                size="small"
+                color="error"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDeleteTarget({ mode: 'single', item: row });
+                }}
+              >
+                <Trash2 size={16} />
+              </IconButton>
+            </Tooltip>
+          )}
+        </Box>
       )
     }] : [])
   ];
+
+  const deleteDialogTitle = deleteTarget?.mode === 'bulk'
+    ? 'Delete Selected Service Items'
+    : 'Delete Service Item';
+
+  const deleteDialogMessage = deleteTarget?.mode === 'bulk'
+    ? `Are you sure you want to permanently delete ${selectedIds.length} selected service item(s)? Items already used in job cards will be skipped.`
+    : `Are you sure you want to permanently delete service item "${deleteTarget?.item?.name}"? This action cannot be undone.`;
 
   return (
     <Box sx={{ p: { xs: 2, md: '19px' } }}>
       <PageHeader
         title="Service Items"
-        // breadcrumbs={[{ label: 'Service Items' }]}
-        actions={canCreateItems ? (
-          <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
-            <input
-              type="file"
-              ref={fileInputRef}
-              accept=".xlsx, .xls, .csv"
-              onChange={handleFileChange}
-              style={{ display: 'none' }}
-            />
-            <Button
-              variant="primary"
-              leftIcon={FileSpreadsheet}
-              rightIcon={ChevronDown}
-              onClick={handleExcelMenuOpen}
-            >
-              Excel
-            </Button>
-            <Button variant="primary" leftIcon={Plus} onClick={() => navigate(ROUTES.ADMIN_MASTER_ITEMS_NEW)}>
-              Add Service Item
-            </Button>
+        actions={(canShowExcelMenu || canCreateItems) ? (
+          <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+            {canUploadExcel && (
+              <input
+                type="file"
+                ref={fileInputRef}
+                accept=".xlsx, .xls, .csv"
+                onChange={handleFileChange}
+                style={{ display: 'none' }}
+              />
+            )}
+            {canShowExcelMenu && (
+              <Button
+                variant="primary"
+                leftIcon={FileSpreadsheet}
+                rightIcon={ChevronDown}
+                onClick={handleExcelMenuOpen}
+              >
+                Excel
+              </Button>
+            )}
+            {canCreateItems && (
+              <Button variant="primary" leftIcon={Plus} onClick={() => navigate(ROUTES.ADMIN_MASTER_ITEMS_NEW)}>
+                Add Service Item
+              </Button>
+            )}
           </Box>
         ) : null}
       />
 
-      <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap' }}>
+      <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap', alignItems: 'center' }}>
         <Box sx={{ width: { xs: '100%', md: 350 } }}>
           <SearchBar
             placeholder="Search items..."
@@ -276,6 +384,27 @@ export default function ServiceItems() {
           value={statusFilter}
           onChange={(val) => { setStatusFilter(val); setPage(0); }}
         />
+        {canDeleteItems && selectedIds.length > 0 && (
+          <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', ml: { md: 'auto' } }}>
+            <Button
+              variant="secondary"
+              onClick={() => setSelectedIds([])}
+            >
+              Clear ({selectedIds.length})
+            </Button>
+            <Button
+              variant="primary"
+              leftIcon={Trash2}
+              onClick={() => setDeleteTarget({ mode: 'bulk' })}
+              sx={{
+                bgcolor: '#EF4444',
+                '&:hover': { bgcolor: '#DC2626' }
+              }}
+            >
+              Delete Selected ({selectedIds.length})
+            </Button>
+          </Box>
+        )}
       </Box>
 
       <Card sx={{ borderRadius: 0 }}>
@@ -290,36 +419,46 @@ export default function ServiceItems() {
           rowsPerPage={rowsPerPage}
           onPageChange={setPage}
           onRowsPerPageChange={setRowsPerPage}
+          selectable={canDeleteItems}
+          selectedIds={selectedIds}
+          onSelectionChange={setSelectedIds}
         />
       </Card>
 
       <ConfirmDeleteDialog
-        open={!!deleteItem}
-        title="Deactivate Service Item"
-        message={`Are you sure you want to deactivate service item "${deleteItem?.name}"?`}
+        open={!!deleteTarget}
+        title={deleteDialogTitle}
+        message={deleteDialogMessage}
         onConfirm={confirmDelete}
-        onCancel={() => setDeleteItem(null)}
+        onCancel={() => setDeleteTarget(null)}
+        isLoading={deleting}
       />
 
-      <Menu
-        anchorEl={anchorEl}
-        open={Boolean(anchorEl)}
-        onClose={handleMenuClose}
-        transformOrigin={{ horizontal: 'right', vertical: 'top' }}
-        anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
-        PaperProps={{ sx: { width: 180, borderRadius: 2, mt: 0.5 } }}
+      <Dialog
+        open={!!summaryDialog}
+        onClose={() => setSummaryDialog(null)}
+        maxWidth="sm"
+        fullWidth
       >
-        {canUpdateItems && (
-          <MenuItem onClick={() => { handleMenuClose(); navigate(getEditPath(selectedItem)); }}>
-            <Edit size={16} className="mr-3 text-primary" />
-            Edit
-          </MenuItem>
-        )}
-        {/* <MenuItem onClick={handleDelete} sx={{ color: 'error.main' }}>
-          <Trash2 size={16} className="mr-3" />
-          Deactivate
-        </MenuItem> */}
-      </Menu>
+        <DialogTitle sx={{ fontWeight: 700 }}>{summaryDialog?.title}</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" sx={{ mb: 1.5, color: 'text.secondary' }}>
+            {summaryDialog?.subtitle}
+          </Typography>
+          <List dense sx={{ maxHeight: 280, overflowY: 'auto', bgcolor: '#F8FAFC', borderRadius: 1 }}>
+            {(summaryDialog?.items || []).map((text, idx) => (
+              <ListItem key={idx} divider={idx < (summaryDialog?.items?.length || 0) - 1}>
+                <ListItemText primary={text} primaryTypographyProps={{ variant: 'body2' }} />
+              </ListItem>
+            ))}
+          </List>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button variant="primary" onClick={() => setSummaryDialog(null)}>
+            Close
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Menu
         anchorEl={excelAnchorEl}
@@ -327,16 +466,26 @@ export default function ServiceItems() {
         onClose={handleExcelMenuClose}
         transformOrigin={{ horizontal: 'right', vertical: 'top' }}
         anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
-        PaperProps={{ sx: { width: 200, borderRadius: 2, mt: 0.5 } }}
+        PaperProps={{ sx: { width: 230, borderRadius: 2, mt: 0.5 } }}
       >
-        <MenuItem onClick={handleDownloadTemplate}>
-          <Download size={22} strokeWidth={2} className="mr-4 text-primary" />
-          Download Template
-        </MenuItem>
-        <MenuItem onClick={handleTriggerUpload}>
-          <Upload size={20} strokeWidth={2} className="mr-4 text-success" />
-          Upload Excel
-        </MenuItem>
+        {canReadItems && (
+          <MenuItem onClick={handleExportItems}>
+            <Download size={20} strokeWidth={2} className="mr-4 text-primary" />
+            Export Service Items
+          </MenuItem>
+        )}
+        {canCreateItems && (
+          <MenuItem onClick={handleDownloadTemplate}>
+            <Download size={20} strokeWidth={2} className="mr-4 text-primary" />
+            Download Template
+          </MenuItem>
+        )}
+        {canUploadExcel && (
+          <MenuItem onClick={handleTriggerUpload}>
+            <Upload size={20} strokeWidth={2} className="mr-4 text-success" />
+            Upload Excel (Add / Update)
+          </MenuItem>
+        )}
       </Menu>
     </Box>
   );

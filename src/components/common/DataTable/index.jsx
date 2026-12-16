@@ -13,6 +13,7 @@ import {
   MenuItem,
   Pagination,
   Paper,
+  Checkbox,
 } from "@mui/material";
 import Loader from "../Loader";
 import EmptyState from "../EmptyState";
@@ -34,6 +35,10 @@ export default function DataTable({
   rowsPerPageOptions = [10, 25, 50],
   onPageChange,
   onRowsPerPageChange,
+  selectable = false,
+  selectedIds = [],
+  onSelectionChange,
+  getRowId = (row) => row.id,
 }) {
   const [localPage, setLocalPage] = useState(0);
   const [localRowsPerPage, setLocalRowsPerPage] = useState(defaultItemsPerPage);
@@ -69,6 +74,38 @@ export default function DataTable({
     }
   };
 
+  const selectedSet = new Set(selectedIds);
+  const currentPageIds = paginatedData
+    .map((row) => getRowId(row))
+    .filter((id) => id !== undefined && id !== null);
+  const allCurrentSelected =
+    currentPageIds.length > 0 && currentPageIds.every((id) => selectedSet.has(id));
+  const someCurrentSelected =
+    currentPageIds.some((id) => selectedSet.has(id)) && !allCurrentSelected;
+
+  const handleToggleAllCurrent = (event) => {
+    if (!onSelectionChange) return;
+    if (event.target.checked) {
+      const next = new Set(selectedIds);
+      currentPageIds.forEach((id) => next.add(id));
+      onSelectionChange(Array.from(next));
+    } else {
+      const pageSet = new Set(currentPageIds);
+      onSelectionChange(selectedIds.filter((id) => !pageSet.has(id)));
+    }
+  };
+
+  const handleToggleRow = (rowId) => {
+    if (!onSelectionChange || rowId === undefined || rowId === null) return;
+    if (selectedSet.has(rowId)) {
+      onSelectionChange(selectedIds.filter((id) => id !== rowId));
+    } else {
+      onSelectionChange([...selectedIds, rowId]);
+    }
+  };
+
+  const totalColumns = columns.length + (selectable ? 1 : 0);
+
   return (
     <Box>
       <Paper
@@ -99,6 +136,26 @@ export default function DataTable({
           >
             <TableHead>
               <TableRow>
+                {selectable && (
+                  <TableCell
+                    padding="checkbox"
+                    sx={{
+                      bgcolor: "#F0F4FF",
+                      borderBottom: "none",
+                      py: 1,
+                      pl: 2,
+                      width: "48px",
+                    }}
+                  >
+                    <Checkbox
+                      size="small"
+                      checked={allCurrentSelected}
+                      indeterminate={someCurrentSelected}
+                      onChange={handleToggleAllCurrent}
+                      disabled={currentPageIds.length === 0 || isLoading || loading}
+                    />
+                  </TableCell>
+                )}
                 {columns.map((col, index) => {
                   const isActionColumn =
                     String(col.header || "").toLowerCase() === "actions";
@@ -118,7 +175,7 @@ export default function DataTable({
                         px: 3,
                         whiteSpace: "nowrap",
                         width: isActionColumn ? "1%" : col.width || "auto",
-                        "&:first-of-type": { pl: 4 },
+                        "&:first-of-type": { pl: selectable ? 2 : 4 },
                         "&:last-of-type": { pr: 4 },
                         ...col.sx,
                       }}
@@ -134,7 +191,7 @@ export default function DataTable({
               {isLoading || loading ? (
                 <TableRow>
                   <TableCell
-                    colSpan={Math.max(1, columns.length)}
+                    colSpan={Math.max(1, totalColumns)}
                     align="center"
                     sx={{ py: 10 }}
                   >
@@ -144,7 +201,7 @@ export default function DataTable({
               ) : data.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={Math.max(1, columns.length)}
+                    colSpan={Math.max(1, totalColumns)}
                     align="center"
                     sx={{ py: 1 }}
                   >
@@ -152,20 +209,37 @@ export default function DataTable({
                   </TableCell>
                 </TableRow>
               ) : (
-                paginatedData.map((row, index) => (
+                paginatedData.map((row, index) => {
+                  const rowId = getRowId(row);
+                  const isSelected = selectable && selectedSet.has(rowId);
+
+                  return (
                   <TableRow
-                    key={row.id || index}
+                    key={rowId || index}
                     onClick={() => onRowClick && onRowClick(row)}
                     onDoubleClick={() =>
                       onRowDoubleClick && onRowDoubleClick(row)
                     }
                     sx={{
-                      bgcolor: "#FFFFFF",
+                      bgcolor: isSelected ? "#F8FAFC" : "#FFFFFF",
                       cursor:
                         onRowClick || onRowDoubleClick ? "pointer" : "default",
                       transition: "background-color 0.2s",
                     }}
                   >
+                    {selectable && (
+                      <TableCell
+                        padding="checkbox"
+                        onClick={(e) => e.stopPropagation()}
+                        sx={{ pl: 2 }}
+                      >
+                        <Checkbox
+                          size="small"
+                          checked={isSelected}
+                          onChange={() => handleToggleRow(rowId)}
+                        />
+                      </TableCell>
+                    )}
                     {columns.map((col, colIndex) => {
                       const isActionColumn = String(col.header || "")
                         .toLowerCase()
@@ -184,7 +258,7 @@ export default function DataTable({
                             // whiteSpace: isActionColumn ? 'nowrap' : 'normal',
                             whiteSpace: "nowrap",
                             width: isActionColumn ? "1%" : col.width || "auto",
-                            "&:first-of-type": { pl: 4 },
+                            "&:first-of-type": { pl: selectable ? 2 : 4 },
                             "&:last-of-type": { pr: 4 },
                             ...col.sx,
                           }}
@@ -199,7 +273,8 @@ export default function DataTable({
                       );
                     })}
                   </TableRow>
-                ))
+                  );
+                })
               )}
             </TableBody>
           </Table>

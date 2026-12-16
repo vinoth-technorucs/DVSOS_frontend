@@ -26,11 +26,29 @@ export const updateServiceItemStatusApi = async (id, data) => {
   return response;
 };
 
+export const deleteServiceItemApi = async (id) => {
+  const response = await axiosInstance.delete(ENDPOINTS.ADMIN_MASTERS.SERVICE_ITEMS.DELETE(id));
+  return response;
+};
+
+export const bulkDeleteServiceItemsApi = async (ids) => {
+  const response = await axiosInstance.post(ENDPOINTS.ADMIN_MASTERS.SERVICE_ITEMS.BULK_DELETE, { ids });
+  return response;
+};
+
 export const importServiceItemsApi = async (file) => {
   const formData = new FormData();
   formData.append('file', file);
   const response = await axiosInstance.post(ENDPOINTS.ADMIN_MASTERS.SERVICE_ITEMS.IMPORT, formData, {
     headers: { 'Content-Type': 'multipart/form-data' }
+  });
+  return response;
+};
+
+export const exportServiceItemsApi = async (params = {}) => {
+  const response = await axiosInstance.get(ENDPOINTS.ADMIN_MASTERS.SERVICE_ITEMS.EXPORT, {
+    params,
+    responseType: 'blob'
   });
   return response;
 };

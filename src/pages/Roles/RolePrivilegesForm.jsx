@@ -92,7 +92,7 @@ const isReadOnlyMenu = (menu) => {
 };
 
 const supportsPermissionAction = (menu, type) => {
-  if (type === "canDelete") return false;
+  if (type === "canDelete") return menu?.path === "/master-items";
   return type === "canRead" || !isReadOnlyMenu(menu);
 };
 
@@ -332,7 +332,11 @@ export default function RolePrivilegesForm() {
             : supportsPermissionAction(menu, "canUpdate")
               ? menu.canUpdate
               : false,
-          canDelete: false,
+          canDelete: isMobile
+            ? false
+            : supportsPermissionAction(menu, "canDelete")
+              ? Boolean(menu.canDelete)
+              : false,
         });
         */
 
@@ -349,7 +353,11 @@ export default function RolePrivilegesForm() {
             : supportsPermissionAction(menu, "canUpdate")
               ? menu.canUpdate
               : false,
-          canDelete: false,
+          canDelete: isMobile
+            ? false
+            : supportsPermissionAction(menu, "canDelete")
+              ? Boolean(menu.canDelete)
+              : false,
         });
       });
     });

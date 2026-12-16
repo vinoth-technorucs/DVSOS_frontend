@@ -189,7 +189,10 @@ export const ENDPOINTS = {
       CREATE: '/admin/service-items/create',
       UPDATE: (id) => `/admin/service-items/update/${id}`,
       STATUS: (id) => `/admin/service-items/status/${id}`,
+      DELETE: (id) => `/admin/service-items/delete/${id}`,
+      BULK_DELETE: '/admin/service-items/bulk-delete',
       IMPORT: '/admin/service-items/import',
+      EXPORT: '/admin/service-items/export',
       EXPORT_TEMPLATE: '/admin/service-items/export-template',
     },
     AUDIT_LOGS: {
