@@ -18,3 +18,5 @@ export const deleteJobCardApi = (id) => axiosInstance.delete(ENDPOINTS.JOB_CARDS
 export const postponeJobCardServiceApi = (id, serviceId, data) => axiosInstance.post(ENDPOINTS.JOB_CARDS.POSTPONE(id, serviceId), data);
 export const resumeJobCardServiceApi = (id, serviceId, data) => axiosInstance.post(ENDPOINTS.JOB_CARDS.RESUME(id, serviceId), data);
 export const skipJobCardDepartmentApi = (id, department, data) => axiosInstance.post(ENDPOINTS.JOB_CARDS.SKIP_DEPARTMENT(id, department), data);
+export const getCrmServiceItemsApi = (params) => axiosInstance.get(ENDPOINTS.MASTERS.CRM_SERVICE_ITEMS, { params });
+export const getCrmServiceCategoriesApi = (params) => axiosInstance.get(ENDPOINTS.MASTERS.CRM_SERVICE_CATEGORIES, { params });

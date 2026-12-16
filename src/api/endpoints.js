@@ -232,7 +232,9 @@ export const ENDPOINTS = {
       CREATE: '/bays/create',
       UPDATE: (id) => `/bays/update/${id}`,
       STATUS: (id) => `/bays/status/${id}`,
-    }
+    },
+    CRM_SERVICE_ITEMS: '/crm/service-items/list',
+    CRM_SERVICE_CATEGORIES: '/crm/service-categories/list',
   },
 
   // Kiosk

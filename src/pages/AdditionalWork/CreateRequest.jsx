@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Box, Card, Checkbox, Chip, Divider, FormControlLabel, Grid, TextField, Typography, } from '@mui/material';
-import { ArrowLeft, Car, ClipboardList, MessageCircle, MessageSquare, Mic, Send, Wrench, } from 'lucide-react';
+import { Alert, Box, Card, Chip, Divider, Grid, IconButton, TextField, Typography, } from '@mui/material';
+import { ArrowLeft, Car, ClipboardList, MessageCircle, MessageSquare, Mic, Send, Wrench, X, } from 'lucide-react';
 import Button from '../../components/common/Button';
 import Loader from '../../components/common/Loader';
 import PageHeader from '../../components/shared/PageHeader';
 import StatusBadge from '../../components/common/StatusBadge';
 import VehicleNumberPlate from '../../components/common/VehicleNumberPlate';
+import ServiceItemAutocomplete from '../../components/common/ServiceItemAutocomplete';
+import EditableBillingFields from '../../components/common/EditableBillingFields';
 import { createAdditionalWorkRequestApi, getAdditionalWorkContextApi } from '../../api/jobCardApi';
 import { toastError, toastSuccess } from '../../notifications/toast';
 import { ROUTES } from '../../config/routes';
 import { formatCurrency, formatDate, formatPhone, snakeToLabel } from '../../utils/formatters';
+import { computeBillingTotals } from '../../utils/billingCalculations';
 
 const TAX_RATE = 0;
 
@@ -418,6 +421,13 @@ export function AdditionalWorkRequestScreen({
   const [selectedAdditionalServices, setSelectedAdditionalServices] = useState([]);
   const [voiceNoteUrl, setVoiceNoteUrl] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [billingState, setBillingState] = useState({
+    manualSubtotal: '',
+    discountAmount: '',
+    taxRate: String(TAX_RATE),
+    manualTaxAmount: '',
+    manualFinalAmount: '',
+  });
   const recorderRef = useRef(null);
 
   const currentServices = useMemo(() => serviceRows({ services: context?.currentServices || jobCard.services || [] }), [context?.currentServices, jobCard.services]);
@@ -452,12 +462,38 @@ export function AdditionalWorkRequestScreen({
   const pendingApproval = context?.pendingApproval || null;
   const jobCardTaxRate = Number(jobCard.taxRate ?? jobCard.billing?.taxRate ?? TAX_RATE);
   const jobCardDiscountAmount = Number(jobCard.discountAmount ?? jobCard.billing?.discountAmount ?? 0);
-  const baseSubtotal = currentServices.reduce((sum, service) => sum + Number(service.price || 0) * Number(service.qty || 1), 0);
-  const additionalSubtotal = selectedAdditionalServices.reduce((sum, service) => sum + Number(service.price || 0), 0);
+
+  useEffect(() => {
+    if (!jobCardRaw) return;
+    setBillingState({
+      manualSubtotal: '',
+      discountAmount: String(Number(jobCardRaw.discountAmount ?? jobCardRaw.billing?.discountAmount ?? 0)),
+      taxRate: String(Number(jobCardRaw.taxRate ?? jobCardRaw.billing?.taxRate ?? TAX_RATE)),
+      manualTaxAmount: '',
+      manualFinalAmount: '',
+    });
+  }, [jobCardRaw]);
+
+  const baseSubtotal = currentServices.reduce((sum, service) => {
+    const isRejected = service.status === 'REJECTED' || String(service.status || '').toUpperCase().includes('REJECT');
+    return isRejected ? sum : sum + Number(service.price || 0) * Number(service.qty || 1);
+  }, 0);
+  const additionalSubtotal = selectedAdditionalServices.reduce(
+    (sum, service) => sum + Number(service.price || 0) * Math.max(1, Number(service.quantity || 1)),
+    0
+  );
   const subtotal = baseSubtotal + additionalSubtotal;
-  const taxableAmount = Math.max(0, subtotal - jobCardDiscountAmount);
-  const tax = taxableAmount * (jobCardTaxRate / 100);
-  const total = taxableAmount + tax;
+  const billingTotals = useMemo(
+    () => computeBillingTotals({
+      itemsSubtotal: subtotal,
+      discountAmount: billingState.discountAmount === '' ? jobCardDiscountAmount : billingState.discountAmount,
+      taxRate: billingState.taxRate === '' ? jobCardTaxRate : billingState.taxRate,
+      manualSubtotal: billingState.manualSubtotal,
+      manualTaxAmount: billingState.manualTaxAmount,
+      manualFinalAmount: billingState.manualFinalAmount,
+    }),
+    [subtotal, billingState, jobCardDiscountAmount, jobCardTaxRate]
+  );
 
   useEffect(() => {
     if (!parentJobCardServiceId && eligibleParentServices.length) {
@@ -465,11 +501,38 @@ export function AdditionalWorkRequestScreen({
     }
   }, [eligibleParentServices, parentJobCardServiceId]);
 
-  const toggleAdditionalService = (service) => {
+  const handleAddAdditionalService = (service) => {
+    if (!service) return;
     setSelectedAdditionalServices((current) => {
-      const isSelected = current.some((item) => item.id === service.id);
-      return isSelected ? current.filter((item) => item.id !== service.id) : [...current, service];
+      const exists = current.some((item) => item.id === service.id);
+      if (exists) return current;
+      return [
+        ...current,
+        {
+          ...service,
+          price: Number(service.price ?? service.defaultPrice ?? 0),
+          quantity: 1,
+        },
+      ];
     });
+  };
+
+  const handleRemoveAdditionalService = (serviceId) => {
+    setSelectedAdditionalServices((current) => current.filter((item) => item.id !== serviceId));
+  };
+
+  const handleUpdateAdditionalServiceField = (serviceId, field, rawValue) => {
+    if (rawValue !== '' && Number(rawValue) < 0) return;
+    setSelectedAdditionalServices((current) =>
+      current.map((item) => {
+        if (item.id !== serviceId) return item;
+        if (field === 'quantity') {
+          const parsedQty = rawValue === '' ? 1 : Math.max(1, parseInt(rawValue, 10) || 1);
+          return { ...item, quantity: parsedQty };
+        }
+        return { ...item, price: rawValue === '' ? '' : Number(rawValue) };
+      })
+    );
   };
 
   const handleSubmit = async (event) => {
@@ -505,6 +568,20 @@ export function AdditionalWorkRequestScreen({
         }
       }
 
+      if (billingTotals.discountAmount > billingTotals.serviceSubtotal) {
+        toastError('Discount amount cannot exceed the service subtotal.');
+        setIsSending(false);
+        return;
+      }
+
+      const billingPayload = {
+        discountAmount: billingTotals.discountAmount,
+        taxRate: billingTotals.taxRate,
+        ...(billingTotals.hasSubtotalOverride ? { serviceSubtotal: billingTotals.serviceSubtotal } : {}),
+        ...(billingTotals.hasTaxOverride ? { taxAmount: billingTotals.taxAmount } : {}),
+        ...(billingTotals.hasFinalOverride ? { finalAmount: billingTotals.finalAmount } : {}),
+      };
+
       const response = await createAdditionalWorkRequestApi(jobCardId, {
         category: isWaterWashDept ? 'water-wash' : defaultCategory,
         parentJobCardServiceId: Number(parentJobCardServiceId),
@@ -513,8 +590,10 @@ export function AdditionalWorkRequestScreen({
         voiceNoteUrl: finalVoiceNoteUrl && finalVoiceNoteUrl.trim() ? finalVoiceNoteUrl.trim() : undefined,
         serviceItems: selectedAdditionalServices.map((service) => ({
           serviceItemId: service.serviceItemId || service.id,
-          quantity: 1,
+          quantity: Math.max(1, Number(service.quantity) || 1),
+          price: Math.max(0, Number(service.price) || 0),
         })),
+        billing: billingPayload,
       });
       await queryClient.invalidateQueries({ queryKey: ['additional-work-requests'] });
       await queryClient.invalidateQueries({ queryKey: ['job-cards'] });
@@ -800,55 +879,92 @@ export function AdditionalWorkRequestScreen({
                 </Alert>
               )}
 
-              <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 2, color: '#334155', textTransform: 'uppercase' }}>
-                Available Services
+              <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1.5, color: '#334155', textTransform: 'uppercase' }}>
+                Add Service Items
               </Typography>
 
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2 }}>
-                {availableServices.length ? availableServices.map((service) => {
-                  const isSelected = selectedAdditionalServices.some((item) => item.id === service.id);
-                  return (
+              <Box sx={{ mb: 2.5 }}>
+                <ServiceItemAutocomplete
+                  options={availableServices}
+                  selectedItems={selectedAdditionalServices}
+                  onSelect={handleAddAdditionalService}
+                  label="Search & Select Service Item"
+                  placeholder="Type service name to search..."
+                />
+              </Box>
+
+              {selectedAdditionalServices.length > 0 ? (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                  {selectedAdditionalServices.map((service) => (
                     <Box
                       key={service.id}
-                      onClick={() => toggleAdditionalService(service)}
-                      sx={{ p: 2, minHeight: 66, borderRadius: 2, border: '1px solid', borderColor: isSelected ? '#0F766E' : '#E2E8F0', bgcolor: isSelected ? '#ECFDF5' : '#FFFFFF', cursor: 'pointer', transition: 'border-color 0.2s, background-color 0.2s', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, }}
+                      sx={{
+                        p: 2,
+                        borderRadius: 2,
+                        border: '1px solid #0F766E',
+                        bgcolor: '#ECFDF5',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 2,
+                      }}
                     >
-                      <FormControlLabel
-                        onClick={(event) => event.stopPropagation()}
-                        control={
-                          <Checkbox checked={isSelected} onChange={() => toggleAdditionalService(service)} sx={{ color: '#0F172A', '&.Mui-checked': { color: '#0F766E' } }} />
-                        }
-                        label={
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                            <Typography variant="body2" fontWeight={800} sx={{ color: '#0F172A' }}>
-                              {service.name}
-                            </Typography>
-                            <Chip
-                              label={isWaterWashDept ? 'Water Wash' : (service.category || 'Mechanical')}
-                              size="small"
-                              sx={{
-                                height: 22,
-                                fontSize: '0.68rem',
-                                bgcolor: isWaterWashDept ? '#ECFEFF' : '#F1F5F9',
-                                color: isWaterWashDept ? '#0891B2' : '#0F172A',
-                                fontWeight: 700
-                              }}
-                            />
-                          </Box>
-                        }
-                        sx={{ m: 0, flex: 1 }}
-                      />
-                      <Typography variant="body2" fontWeight={900} sx={{ color: '#0F172A', whiteSpace: 'nowrap' }}>
-                        {formatCurrency(service.price)}
-                      </Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: '1 1 220px', minWidth: 0 }}>
+                        <Typography variant="body2" fontWeight={800} sx={{ color: '#0F172A' }}>
+                          {service.name}
+                        </Typography>
+                        <Chip
+                          label={isWaterWashDept ? 'Water Wash' : (service.category || 'Mechanical')}
+                          size="small"
+                          sx={{
+                            height: 22,
+                            fontSize: '0.68rem',
+                            bgcolor: isWaterWashDept ? '#ECFEFF' : '#F1F5F9',
+                            color: isWaterWashDept ? '#0891B2' : '#0F172A',
+                            fontWeight: 700,
+                          }}
+                        />
+                      </Box>
+
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <TextField
+                          type="number"
+                          size="small"
+                          label="Qty"
+                          value={service.quantity}
+                          onChange={(e) => handleUpdateAdditionalServiceField(service.id, 'quantity', e.target.value)}
+                          inputProps={{ min: 1, step: 1 }}
+                          sx={{ width: 76, '& .MuiInputBase-root': { bgcolor: '#FFFFFF' } }}
+                        />
+                        <TextField
+                          type="number"
+                          size="small"
+                          label="Amount (₹)"
+                          value={service.price}
+                          onChange={(e) => handleUpdateAdditionalServiceField(service.id, 'price', e.target.value)}
+                          inputProps={{ min: 0, step: '0.01' }}
+                          sx={{ width: 130, '& .MuiInputBase-root': { bgcolor: '#FFFFFF' } }}
+                        />
+                        <IconButton
+                          size="small"
+                          color="error"
+                          onClick={() => handleRemoveAdditionalService(service.id)}
+                          aria-label={`Remove ${service.name}`}
+                        >
+                          <X size={18} />
+                        </IconButton>
+                      </Box>
                     </Box>
-                  );
-                }) : (
-                  <Alert severity="info" sx={{ gridColumn: '1 / -1', borderRadius: 0 }}>
-                    No active service items found for this department.
-                  </Alert>
-                )}
-              </Box>
+                  ))}
+                </Box>
+              ) : (
+                <Alert severity="info" sx={{ borderRadius: 1.5 }}>
+                  {availableServices.length
+                    ? 'Use the search dropdown above to add additional work services.'
+                    : 'No active service items found for this department.'}
+                </Alert>
+              )}
             </SectionCard>
           </Box>
         </Grid>
@@ -897,14 +1013,18 @@ export function AdditionalWorkRequestScreen({
                   {resolvedBillLabel}
                 </Typography>
                 {selectedAdditionalServices.length ? (
-                  selectedAdditionalServices.map((service) => (
-                    <Box key={service.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
-                      <Typography variant="body2" sx={{ color: '#334155' }}>
-                        {service.name} <Typography component="span" variant="caption" color="text.secondary">x1</Typography>
-                      </Typography>
-                      <Typography variant="body2" sx={{ fontWeight: 800 }}>{formatCurrency(service.price)}</Typography>
-                    </Box>
-                  ))
+                  selectedAdditionalServices.map((service) => {
+                    const qty = Math.max(1, Number(service.quantity) || 1);
+                    const lineTotal = Number(service.price || 0) * qty;
+                    return (
+                      <Box key={service.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+                        <Typography variant="body2" sx={{ color: '#334155' }}>
+                          {service.name} <Typography component="span" variant="caption" color="text.secondary">x{qty}</Typography>
+                        </Typography>
+                        <Typography variant="body2" sx={{ fontWeight: 800 }}>{formatCurrency(lineTotal)}</Typography>
+                      </Box>
+                    );
+                  })
                 ) : (
                   <Typography variant="body2" sx={{ color: '#64748B', fontStyle: 'italic' }}>
                     Select additional services to add them here.
@@ -920,25 +1040,14 @@ export function AdditionalWorkRequestScreen({
                   <Typography variant="body2" color="text.secondary">{resolvedBillLabel}</Typography>
                   <Typography variant="body2" sx={{ fontWeight: 700 }}>{formatCurrency(additionalSubtotal)}</Typography>
                 </Box>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2" color="text.secondary">Subtotal</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{formatCurrency(subtotal)}</Typography>
-                </Box>
-                {jobCardDiscountAmount > 0 && (
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <Typography variant="body2" color="text.secondary">Discount</Typography>
-                    <Typography variant="body2" sx={{ fontWeight: 700 }}>-{formatCurrency(jobCardDiscountAmount)}</Typography>
-                  </Box>
-                )}
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2" color="text.secondary">Tax ({jobCardTaxRate}%)</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{formatCurrency(tax)}</Typography>
-                </Box>
-                <Divider />
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography sx={{ fontWeight: 900 }}>Approval Total</Typography>
-                  <Typography sx={{ fontWeight: 900, color: '#0F766E' }}>{formatCurrency(total)}</Typography>
-                </Box>
+                <Divider sx={{ borderStyle: 'dashed', my: 0.5 }} />
+                <EditableBillingFields
+                  billingState={billingState}
+                  totals={billingTotals}
+                  onChange={setBillingState}
+                  subtotalLabel="Service Charges"
+                  finalLabel="Approval Total"
+                />
               </Box>
               {pendingApproval && (
                 <Alert severity="info" sx={{ mt: 2.5, borderRadius: 0 }}>

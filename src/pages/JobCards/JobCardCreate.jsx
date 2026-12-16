@@ -1,6 +1,6 @@
 import { useForm, FormProvider } from 'react-hook-form';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
-import { Box, Grid, Typography, Divider, Card, CardContent, Checkbox, FormControlLabel, IconButton, Chip, TextField, MenuItem, FormControl, InputLabel, Select, Tooltip, Badge } from '@mui/material';
+import { Box, Grid, Typography, Divider, Card, CardContent, IconButton, Chip, TextField, MenuItem, FormControl, InputLabel, Select, Tooltip, Badge } from '@mui/material';
 import { Save, Search, MessageCircle, ArrowLeft, X, Plus, UserPlus, PlusCircle, Car, MessageSquare } from 'lucide-react';
 import Button from '../../components/common/Button';
 import BackButton from '../../components/common/BackButton';
@@ -8,14 +8,18 @@ import Modal from '../../components/common/Modal';
 import RHFTextField from '../../components/form/RHFTextField';
 import RHFSelect from '../../components/form/RHFSelect';
 import RHFTextarea from '../../components/form/RHFTextarea';
+import ServiceItemAutocomplete from '../../components/common/ServiceItemAutocomplete';
+import EditableBillingFields from '../../components/common/EditableBillingFields';
 import { toastSuccess, toastError, toastInfo } from '../../notifications/toast';
 import { ROUTES } from '../../config/routes';
 import { formatCurrency, formatDateTime, formatDate } from '../../utils/formatters';
+import { buildBillingPayload, computeBillingTotals } from '../../utils/billingCalculations';
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import useMasterDataStore from '../../store/useMasterDataStore';
 import { useJobCard } from '../../queries/useDataQueries';
 import useAuthStore from '../../store/useAuthStore';
-import { getJobCardServiceStatusesApi, updateJobCardApi } from '../../api/jobCardApi';
+import { usePermissions } from '../../hooks/usePermissions';
+import { getCrmServiceCategoriesApi, getCrmServiceItemsApi, getJobCardServiceStatusesApi, updateJobCardApi } from '../../api/jobCardApi';
 import { assignQueueWorkApi, reassignQueueWorkApi } from '../../api/queueApi';
 import { getMechanicsDropdownApi } from '../../api/userApi';
 import { adminBayApi } from '../../api/adminBayApi';
@@ -60,7 +64,52 @@ export default function JobCardCreate() {
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
 
   const { menus, user } = useAuthStore();
+  const { canUpdate } = usePermissions();
+  const canUpdateJobCards = canUpdate('/job-cards');
   const locationId = user?.locationId || user?.location_id || user?.branchId || '';
+  const [billingState, setBillingState] = useState({
+    manualSubtotal: '',
+    discountAmount: '0',
+    taxRate: String(companySettings.defaultTaxRate ?? 0),
+    manualTaxAmount: '',
+    manualFinalAmount: '',
+  });
+
+  const { data: crmServiceItemsResponse } = useQuery({
+    queryKey: ['crm-service-items'],
+    queryFn: () => getCrmServiceItemsApi({ limit: 1000 }),
+    staleTime: 60000,
+  });
+
+  const { data: crmServiceCategoriesResponse } = useQuery({
+    queryKey: ['crm-service-categories'],
+    queryFn: () => getCrmServiceCategoriesApi({ limit: 1000 }),
+    staleTime: 60000,
+  });
+
+  const resolvedMasterServices = useMemo(() => {
+    const apiItems = crmServiceItemsResponse?.data?.serviceItems;
+    if (Array.isArray(apiItems) && apiItems.length > 0) {
+      return apiItems.map((item) => ({
+        id: item.id,
+        serviceItemId: item.id,
+        name: item.name,
+        price: Number(item.basePrice ?? item.defaultPrice ?? 0),
+        defaultPrice: Number(item.basePrice ?? item.defaultPrice ?? 0),
+        category: item.category?.name || 'Mechanical',
+        estimatedMinutes: item.estimatedMinutes || null,
+      }));
+    }
+    return masterServices;
+  }, [crmServiceItemsResponse, masterServices]);
+
+  const resolvedServiceCategories = useMemo(() => {
+    const apiCategories = crmServiceCategoriesResponse?.data?.categories;
+    if (Array.isArray(apiCategories) && apiCategories.length > 0) {
+      return apiCategories;
+    }
+    return serviceCategories;
+  }, [crmServiceCategoriesResponse, serviceCategories]);
   const moduleDepartment = getDepartmentFromModules(menus);
   const roleCategoryMap = {
     mechanical: 'Mechanical',
@@ -155,9 +204,9 @@ export default function JobCardCreate() {
       categoryToFilter = restrictedCategory;
     }
 
-    if (!categoryToFilter || categoryToFilter === 'ALL') return masterServices;
-    return masterServices.filter(s => s.category?.toLowerCase() === categoryToFilter.toLowerCase());
-  }, [masterServices, selectedCategory, restrictedCategory]);
+    if (!categoryToFilter || categoryToFilter === 'ALL') return resolvedMasterServices;
+    return resolvedMasterServices.filter(s => s.category?.toLowerCase() === categoryToFilter.toLowerCase());
+  }, [resolvedMasterServices, selectedCategory, restrictedCategory]);
 
   useEffect(() => {
     if (!isEditMode && restrictedCategory) {
@@ -253,8 +302,41 @@ export default function JobCardCreate() {
             return acc;
           }, {})
         );
-      } else if (jobCard.services && masterServices.length > 0) {
-        const mappedServices = masterServices.filter(s =>
+
+        const initialItemsSubtotal = mappedServices
+          .filter((service) => {
+            const appCode = String(service.approvalStatusCode || '').toUpperCase();
+            const svcCode = String(service.serviceStatusCode || '').toUpperCase();
+            return appCode !== 'REJECTED' && svcCode !== 'REJECTED' && svcCode !== 'CANCELLED';
+          })
+          .reduce((sum, service) => sum + (Number(service.price || 0) * Math.max(1, Number(service.quantity || 1))), 0);
+        const savedSubtotal = jobCard.serviceSubtotal ?? jobCard.billing?.serviceSubtotal;
+        const savedDiscount = Number(jobCard.discountAmount ?? jobCard.billing?.discountAmount ?? 0);
+        const savedTaxRate = Number(jobCard.taxRate ?? jobCard.billing?.taxRate ?? companySettings.defaultTaxRate ?? 0);
+        const effectiveSubtotal = savedSubtotal !== null && savedSubtotal !== undefined
+          ? Number(savedSubtotal)
+          : initialItemsSubtotal;
+        const autoTax = Number(((Math.max(0, effectiveSubtotal - savedDiscount) * savedTaxRate) / 100).toFixed(2));
+        const savedTax = jobCard.taxAmount ?? jobCard.billing?.taxAmount;
+        const effectiveTax = savedTax !== null && savedTax !== undefined ? Number(savedTax) : autoTax;
+        const autoFinal = Number((Math.max(0, effectiveSubtotal - savedDiscount) + effectiveTax).toFixed(2));
+        const savedFinal = jobCard.finalAmount ?? jobCard.billing?.finalAmount;
+
+        setBillingState({
+          manualSubtotal: savedSubtotal !== null && savedSubtotal !== undefined && Math.abs(Number(savedSubtotal) - initialItemsSubtotal) > 0.01
+            ? String(Number(savedSubtotal))
+            : '',
+          discountAmount: String(savedDiscount),
+          taxRate: String(savedTaxRate),
+          manualTaxAmount: savedTax !== null && savedTax !== undefined && Math.abs(Number(savedTax) - autoTax) > 0.01
+            ? String(Number(savedTax))
+            : '',
+          manualFinalAmount: savedFinal !== null && savedFinal !== undefined && Math.abs(Number(savedFinal) - autoFinal) > 0.01
+            ? String(Number(savedFinal))
+            : '',
+        });
+      } else if (jobCard.services && resolvedMasterServices.length > 0) {
+        const mappedServices = resolvedMasterServices.filter(s =>
           jobCard.services.includes(s.name) || jobCard.services.includes(s.id)
         ).map(s => {
           const matchedService = (jobCard.services || []).find(
@@ -269,7 +351,7 @@ export default function JobCardCreate() {
         setValue('services', mappedServices.map(s => s.id));
       }
     }
-  }, [jobCard, isEditMode, setValue, masterServices]);
+  }, [jobCard, isEditMode, setValue, resolvedMasterServices, companySettings.defaultTaxRate]);
 
   // Sync unread WhatsApp message count for this job card
   useEffect(() => {
@@ -326,12 +408,15 @@ export default function JobCardCreate() {
     return selectedServices.filter((service) => !isServiceRejectedOrCancelled(service));
   }, [selectedServices, isServiceRejectedOrCancelled]);
 
-  const subtotal = useMemo(() => activeBillServices.reduce((sum, s) => sum + s.price, 0), [activeBillServices]);
+  const subtotal = useMemo(
+    () => activeBillServices.reduce((sum, s) => sum + (Number(s.price || 0) * Math.max(1, Number(s.quantity || 1))), 0),
+    [activeBillServices]
+  );
 
   const CATEGORY_OPTS = useMemo(() => {
-    let categories = serviceCategories;
+    let categories = resolvedServiceCategories;
     if (restrictedCategory) {
-      categories = serviceCategories.filter(c => c.name === restrictedCategory);
+      categories = resolvedServiceCategories.filter(c => c.name === restrictedCategory);
     }
 
     if (restrictedCategory) {
@@ -342,7 +427,7 @@ export default function JobCardCreate() {
       { value: 'ALL', label: 'All Categories' },
       ...categories.map(c => ({ value: c.name, label: c.name }))
     ];
-  }, [serviceCategories, restrictedCategory]);
+  }, [resolvedServiceCategories, restrictedCategory]);
 
   const getAssignmentStatusCode = (assignment) => {
     return String(assignment?.status?.statusCode || assignment?.status?.code || '').toUpperCase();
@@ -608,6 +693,21 @@ export default function JobCardCreate() {
     });
   };
 
+  const handleServicePriceChange = (targetService, rawValue) => {
+    if (rawValue !== '' && Number(rawValue) < 0) return;
+    const targetKey = targetService?.jobCardServiceId
+      ? `jc:${targetService.jobCardServiceId}`
+      : getServiceKey(targetService);
+
+    setSelectedServices((current) =>
+      current.map((service) => {
+        const currentKey = service?.jobCardServiceId ? `jc:${service.jobCardServiceId}` : getServiceKey(service);
+        if (currentKey !== targetKey) return service;
+        return { ...service, price: rawValue === '' ? '' : Number(rawValue) };
+      })
+    );
+  };
+
   const toggleService = (service) => {
     if (isEditMode) return;
 
@@ -620,13 +720,20 @@ export default function JobCardCreate() {
           && String(selectedService?.name || selectedService?.serviceName || '').trim().toLowerCase() !== serviceName;
       });
     } else {
-      updated = [...selectedServices, service];
+      updated = [
+        ...selectedServices,
+        {
+          ...service,
+          price: Number(service.price ?? service.defaultPrice ?? 0),
+          quantity: Math.max(1, Number(service.quantity || 1)),
+        },
+      ];
     }
     setSelectedServices(updated);
     setValue('services', updated.map((s) => s.serviceItemId || s.id));
 
-    const totalCost = updated.reduce((sum, s) => sum + s.price, 0);
-    const tax = totalCost * (companySettings.defaultTaxRate / 100);
+    const totalCost = updated.reduce((sum, s) => sum + (Number(s.price || 0) * Math.max(1, Number(s.quantity || 1))), 0);
+    const tax = totalCost * (Number(billingState.taxRate || companySettings.defaultTaxRate || 0) / 100);
     setValue('estimatedCost', totalCost + tax);
   };
 
@@ -649,16 +756,68 @@ export default function JobCardCreate() {
     }
   };
 
-  const billSubtotal = subtotal;
-  const billTaxRate = isEditMode
-    ? Number(jobCard?.taxRate ?? jobCard?.billing?.taxRate ?? companySettings.defaultTaxRate ?? 0)
-    : Number(companySettings.defaultTaxRate ?? 0);
-  const billDiscountAmount = isEditMode
-    ? Number(jobCard?.discountAmount ?? jobCard?.billing?.discountAmount ?? 0)
-    : 0;
-  const taxableAmount = Math.max(0, billSubtotal - billDiscountAmount);
-  const billTaxAmount = (taxableAmount * (billTaxRate / 100));
-  const grandTotal = taxableAmount + billTaxAmount;
+  const currentJcStatusCode = String(jobCard?.currentStatus?.statusCode || jobCard?.currentStatus?.code || '').toUpperCase();
+  const isBillingLocked = isEditMode && (
+    !canUpdateJobCards
+    || currentJcStatusCode === 'PAYMENT_DONE'
+    || currentJcStatusCode.includes('DELIVERED')
+    || currentJcStatusCode === 'REJECTED'
+  );
+  const billingTotals = computeBillingTotals({
+    itemsSubtotal: subtotal,
+    discountAmount: billingState.discountAmount,
+    taxRate: billingState.taxRate,
+    manualSubtotal: billingState.manualSubtotal,
+    manualTaxAmount: billingState.manualTaxAmount,
+    manualFinalAmount: billingState.manualFinalAmount,
+  });
+  const grandTotal = billingTotals.finalAmount;
+
+  const renderServicePriceCell = (service) => {
+    const isRejected = isServiceRejectedOrCancelled(service);
+    if (isRejected) {
+      return (
+        <Typography
+          variant="body2"
+          fontWeight={700}
+          title="Deducted from bill because service was rejected"
+          sx={{ color: '#DC2626' }}
+        >
+          {`(- ${formatCurrency(service.price)})`}
+        </Typography>
+      );
+    }
+
+    if (isBillingLocked) {
+      return (
+        <Typography variant="body2" fontWeight={700}>
+          {formatCurrency(service.price)}
+        </Typography>
+      );
+    }
+
+    return (
+      <TextField
+        type="number"
+        size="small"
+        value={service.price}
+        onChange={(event) => handleServicePriceChange(service, event.target.value)}
+        inputProps={{ min: 0, step: '0.01' }}
+        sx={{
+          width: 110,
+          '& .MuiInputBase-root': { bgcolor: '#FFFFFF', height: 34, fontSize: '0.825rem', fontWeight: 700 },
+          '& input': { textAlign: 'right', px: 1 },
+        }}
+        InputProps={{
+          startAdornment: (
+            <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 700, mr: 0.25 }}>
+              ₹
+            </Typography>
+          ),
+        }}
+      />
+    );
+  };
 
   const handleWhatsAppApproval = async () => {
     if (selectedServices.length === 0) {
@@ -684,20 +843,41 @@ export default function JobCardCreate() {
   const onSubmit = async (data) => {
     try {
       if (isEditMode) {
-        await updateJobCardApi(jobCardIdentifier, {
-          serviceStatuses: selectedServices
-            .filter((service) => {
-              if (!service.jobCardServiceId) return false;
-              const currentVal = serviceStatusValues[service.jobCardServiceId];
-              if (!currentVal) return false;
-              const initialVal = service.serviceStatusId ? String(service.serviceStatusId) : '';
-              return String(currentVal) !== initialVal;
-            })
-            .map((service) => ({
-              jobCardServiceId: service.jobCardServiceId,
-              statusId: Number(serviceStatusValues[service.jobCardServiceId])
-            }))
-        });
+        if (billingTotals.discountAmount > billingTotals.serviceSubtotal) {
+          toastError('Discount amount cannot exceed the service subtotal.');
+          return;
+        }
+
+        const serviceStatuses = selectedServices
+          .filter((service) => {
+            if (!service.jobCardServiceId) return false;
+            const currentVal = serviceStatusValues[service.jobCardServiceId];
+            if (!currentVal) return false;
+            const initialVal = service.serviceStatusId ? String(service.serviceStatusId) : '';
+            return String(currentVal) !== initialVal;
+          })
+          .map((service) => ({
+            jobCardServiceId: service.jobCardServiceId,
+            statusId: Number(serviceStatusValues[service.jobCardServiceId])
+          }));
+
+        const editPayload = {
+          serviceStatuses,
+          ...(!isBillingLocked
+            ? {
+              serviceItems: selectedServices.map((service) => ({
+                jobCardServiceId: service.jobCardServiceId,
+                serviceItemId: service.serviceItemId || service.id,
+                name: service.name,
+                price: Math.max(0, Number(service.price) || 0),
+                quantity: Math.max(1, Number(service.quantity) || 1),
+              })),
+              billing: buildBillingPayload(billingState, billingTotals),
+            }
+            : {}),
+        };
+
+        await updateJobCardApi(jobCardIdentifier, editPayload);
       } else {
         await new Promise((r) => setTimeout(r, 800));
       }
@@ -1180,17 +1360,7 @@ export default function JobCardCreate() {
                                   <Typography variant="body2" color="text.secondary">
                                     {service.estimateMinutes ? `${service.estimateMinutes} min` : '-'}
                                   </Typography>
-                                  {/* Previously:
-                                  <Typography variant="body2" fontWeight={700}>{formatCurrency(service.price)}</Typography>
-                                  */}
-                                  <Typography
-                                    variant="body2"
-                                    fontWeight={700}
-                                    title={isServiceRejectedOrCancelled(service) ? 'Deducted from bill because service was rejected' : undefined}
-                                    sx={{ color: isServiceRejectedOrCancelled(service) ? '#DC2626' : 'inherit' }}
-                                  >
-                                    {isServiceRejectedOrCancelled(service) ? `(- ${formatCurrency(service.price)})` : formatCurrency(service.price)}
-                                  </Typography>
+                                  {renderServicePriceCell(service)}
                                   <TextField
                                     select
                                     fullWidth
@@ -1294,14 +1464,7 @@ export default function JobCardCreate() {
                                       <Typography variant="body2" color="text.secondary">
                                         {service.estimateMinutes ? `${service.estimateMinutes} min` : '-'}
                                       </Typography>
-                                      <Typography
-                                        variant="body2"
-                                        fontWeight={700}
-                                        title={isServiceRejectedOrCancelled(service) ? 'Deducted from bill because service was rejected' : undefined}
-                                        sx={{ color: isServiceRejectedOrCancelled(service) ? '#DC2626' : 'inherit' }}
-                                      >
-                                        {isServiceRejectedOrCancelled(service) ? `(- ${formatCurrency(service.price)})` : formatCurrency(service.price)}
-                                      </Typography>
+                                      {renderServicePriceCell(service)}
                                       <TextField
                                         select
                                         fullWidth
@@ -1327,46 +1490,62 @@ export default function JobCardCreate() {
                     </Box>
                   </Box>
                 ) : (
-                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2 }}>
-                    {filteredServices.map((service) => {
-                      const isSelected = isServiceSelected(service);
-                      return (
-                        <Box
-                          key={service.id}
-                          onClick={() => toggleService(service)}
-                          sx={{
-                            p: 2, borderRadius: 2, border: '1px solid',
-                            borderColor: isSelected ? 'primary.main' : 'divider',
-                            bgcolor: isSelected ? 'primary.main' : 'background.paper',
-                            color: isSelected ? '#FFFFFF' : 'inherit',
-                            cursor: 'pointer', transition: 'all 0.2s',
-                            display: 'flex', justifyContent: 'space-between', alignItems: 'center'
-                          }}
-                        >
-                          <FormControlLabel
-                            control={<Checkbox checked={isSelected} onChange={() => { }} sx={{ p: 0.5, color: isSelected ? '#FFFFFF' : 'inherit', '&.Mui-checked': { color: '#FFFFFF' } }} />}
-                            label={
-                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                <Typography variant="body2" fontWeight={600}>{service.name}</Typography>
-                                <Chip
-                                  label={service.category}
-                                  size="small"
-                                  sx={{
-                                    height: 20,
-                                    fontSize: '0.65rem',
-                                    bgcolor: isSelected ? 'rgba(255,255,255,0.2)' : 'action.selected',
-                                    color: isSelected ? '#FFF' : 'text.primary',
-                                    fontWeight: 600
-                                  }}
-                                />
-                              </Box>
-                            }
-                            sx={{ m: 0 }}
-                          />
-                          <Typography variant="body2" fontWeight={700}>{formatCurrency(service.price)}</Typography>
-                        </Box>
-                      );
-                    })}
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <ServiceItemAutocomplete
+                      options={filteredServices}
+                      selectedItems={selectedServices}
+                      onSelect={toggleService}
+                      label="Search & Select Service Item"
+                      placeholder="Type service name to add..."
+                    />
+                    {selectedServices.length > 0 ? (
+                      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                        {selectedServices.map((service) => (
+                          <Box
+                            key={getServiceKey(service)}
+                            sx={{
+                              p: 2,
+                              borderRadius: 2,
+                              border: '1px solid',
+                              borderColor: 'primary.main',
+                              bgcolor: '#F8FAFC',
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 2,
+                            }}
+                          >
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: '1 1 200px', minWidth: 0 }}>
+                              <Typography variant="body2" fontWeight={700}>{service.name}</Typography>
+                              <Chip
+                                label={service.category}
+                                size="small"
+                                sx={{ height: 20, fontSize: '0.68rem', fontWeight: 600 }}
+                              />
+                            </Box>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                              <TextField
+                                type="number"
+                                size="small"
+                                label="Amount (₹)"
+                                value={service.price}
+                                onChange={(e) => handleServicePriceChange(service, e.target.value)}
+                                inputProps={{ min: 0, step: '0.01' }}
+                                sx={{ width: 130, '& .MuiInputBase-root': { bgcolor: '#FFFFFF' } }}
+                              />
+                              <IconButton size="small" color="error" onClick={() => toggleService(service)}>
+                                <X size={18} />
+                              </IconButton>
+                            </Box>
+                          </Box>
+                        ))}
+                      </Box>
+                    ) : (
+                      <Typography variant="body2" color="text.secondary">
+                        Use the search dropdown above to add service items to this job card.
+                      </Typography>
+                    )}
                   </Box>
                 )}
               </Card>
@@ -1406,9 +1585,9 @@ export default function JobCardCreate() {
                                   <X size={16} />
                                 </IconButton>
                               )}
-                              <Typography variant="body2" fontWeight={500}>{item.name} <Typography component="span" variant="caption" color="text.secondary">x1</Typography></Typography>
+                              <Typography variant="body2" fontWeight={500}>{item.name} <Typography component="span" variant="caption" color="text.secondary">x{item.quantity || 1}</Typography></Typography>
                             </Box>
-                            <Typography variant="body2" fontWeight={600}>{formatCurrency(item.price)}</Typography>
+                            <Typography variant="body2" fontWeight={600}>{formatCurrency(Number(item.price || 0) * Math.max(1, Number(item.quantity || 1)))}</Typography>
                           </Box>
                         ))}
 
@@ -1424,10 +1603,10 @@ export default function JobCardCreate() {
                             {activeBillServices.filter(item => item.isAdditional).map((item) => (
                               <Box key={item.jobCardServiceId || item.serviceItemId || item.id} sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', py: 1.5, borderBottom: '1px solid', borderColor: 'divider', bgcolor: '#fafafa' }}>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                  <Typography variant="body2" fontWeight={500}>{item.name} <Typography component="span" variant="caption" color="text.secondary">x1</Typography></Typography>
+                                  <Typography variant="body2" fontWeight={500}>{item.name} <Typography component="span" variant="caption" color="text.secondary">x{item.quantity || 1}</Typography></Typography>
                                   <Chip label="Additional" size="small" sx={{ bgcolor: '#dcfce7', color: '#15803d', fontWeight: 700, fontSize: '0.65rem', height: 18, px: 0.5 }} />
                                 </Box>
-                                <Typography variant="body2" fontWeight={600}>{formatCurrency(item.price)}</Typography>
+                                <Typography variant="body2" fontWeight={600}>{formatCurrency(Number(item.price || 0) * Math.max(1, Number(item.quantity || 1)))}</Typography>
                               </Box>
                             ))}
                           </>
@@ -1436,26 +1615,15 @@ export default function JobCardCreate() {
                     )}
                   </Box>
 
-                  <Box sx={{ bgcolor: 'background.default', borderRadius: 2, p: 2, display: 'flex', flexDirection: 'column', gap: 1, border: '1px solid', borderColor: 'divider' }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <Typography variant="body2" color="text.secondary">Subtotal</Typography>
-                      <Typography variant="body2" fontWeight={500}>{formatCurrency(billSubtotal)}</Typography>
-                    </Box>
-                    {billDiscountAmount > 0 && (
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <Typography variant="body2" color="text.secondary">Discount</Typography>
-                        <Typography variant="body2" fontWeight={500}>-{formatCurrency(billDiscountAmount)}</Typography>
-                      </Box>
-                    )}
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <Typography variant="body2" color="text.secondary">Tax ({billTaxRate}%)</Typography>
-                      <Typography variant="body2" fontWeight={500}>{formatCurrency(billTaxAmount)}</Typography>
-                    </Box>
-                    <Divider sx={{ my: 1, borderStyle: 'dashed' }} />
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <Typography variant="subtitle1" fontWeight={700} color="primary.main">Grand Total</Typography>
-                      <Typography variant="subtitle1" fontWeight={700} color="primary.main">{formatCurrency(grandTotal)}</Typography>
-                    </Box>
+                  <Box sx={{ bgcolor: 'background.default', borderRadius: 2, p: 2, border: '1px solid', borderColor: 'divider' }}>
+                    <EditableBillingFields
+                      billingState={billingState}
+                      totals={billingTotals}
+                      onChange={setBillingState}
+                      disabled={isBillingLocked}
+                      subtotalLabel="Service Charges"
+                      finalLabel="Grand Total"
+                    />
                   </Box>
 
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 4 }}>
