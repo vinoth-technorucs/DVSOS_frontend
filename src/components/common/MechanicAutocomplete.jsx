@@ -7,7 +7,7 @@ export default function MechanicAutocomplete({
   onChange,
   loading = false,
   label = 'Mechanic',
-  placeholder = 'Search by name, code, or mobile...',
+  placeholder = 'Search by name or mobile...',
   allowCurrentIds = [],
   disabled = false,
 }) {
@@ -39,9 +39,9 @@ export default function MechanicAutocomplete({
         if (!query) return options;
         return options.filter((m) => {
           const name = String(m.fullName || '').toLowerCase();
-          const code = String(m.employeeCode || '').toLowerCase();
           const mobile = String(m.mobileNo || m.mobile || '').toLowerCase();
-          return name.includes(query) || code.includes(query) || mobile.includes(query);
+          const code = String(m.employeeCode || '').toLowerCase();
+          return name.includes(query) || mobile.includes(query) || code.includes(query);
         });
       }}
       noOptionsText={loading ? `Loading ${label.toLowerCase()}s...` : `No matching ${label.toLowerCase()}s found`}

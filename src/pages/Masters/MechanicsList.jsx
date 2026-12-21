@@ -3,11 +3,14 @@ import {
   Box,
   Card,
   Chip,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   FormControl,
+  FormControlLabel,
+  Grid,
   IconButton,
   InputLabel,
   List,
@@ -17,19 +20,18 @@ import {
   MenuItem,
   Select,
   Switch,
+  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Download, Edit, FileSpreadsheet, Plus, Trash2, Upload } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { ChevronDown, ChevronUp, Download, Edit, FileSpreadsheet, Plus, Trash2, Upload } from 'lucide-react';
 import DataTable from '../../components/common/DataTable';
 import Button from '../../components/common/Button';
 import PageHeader from '../../components/shared/PageHeader';
 import SearchBar from '../../components/common/SearchBar';
 import StatusFilter from '../../components/common/StatusFilter';
 import ConfirmDeleteDialog from '../../components/common/ConfirmDeleteDialog';
-import { ROUTES } from '../../config/routes';
 import { toastError, toastInfo, toastSuccess, toastWarning } from '../../notifications/toast';
 import { downloadExcelFile } from '../../utils/excelExport';
 import { getMechanicWorkloadMeta } from '../../utils/mechanicWorkload';
@@ -38,6 +40,8 @@ import { isAdminRole } from '../../utils/authAccess';
 import { getLocationsApi } from '../../api/adminLocationApi';
 import {
   getAdminMechanicsApi,
+  createAdminMechanicApi,
+  updateAdminMechanicApi,
   updateAdminMechanicStatusApi,
   deleteAdminMechanicApi,
   bulkDeleteAdminMechanicsApi,
@@ -46,8 +50,22 @@ import {
   exportAdminMechanicsTemplateApi,
 } from '../../api/mechanicApi';
 
+const currentYear = new Date().getFullYear();
+
+const createInitialForm = () => ({
+  fullName: '',
+  mobileNo: '',
+  category: 'mechanical',
+  locationId: '',
+  maxVehicleLimit: 3,
+  statsYear: currentYear,
+  openingMonthlyCount: 0,
+  openingYearlyCount: 0,
+  totalCompletedCount: 0,
+  isActive: true,
+});
+
 export default function MechanicsList() {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const fileInputRef = useRef(null);
   const { user, role } = useAuthStore();
@@ -57,7 +75,7 @@ export default function MechanicsList() {
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('');
   const [locationFilter, setLocationFilter] = useState('');
-  const [yearFilter, setYearFilter] = useState(new Date().getFullYear());
+  const [yearFilter, setYearFilter] = useState(currentYear);
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
@@ -68,7 +86,12 @@ export default function MechanicsList() {
   const [importing, setImporting] = useState(false);
   const [summaryDialog, setSummaryDialog] = useState(null);
 
-  const currentYear = new Date().getFullYear();
+  const [formDialog, setFormDialog] = useState({ open: false, editingId: null });
+  const [formValues, setFormValues] = useState(createInitialForm);
+  const [showAnnualFields, setShowAnnualFields] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+
   const yearOptions = [currentYear + 1, currentYear, currentYear - 1, currentYear - 2, currentYear - 3];
 
   const { data: locationsRes } = useQuery({
@@ -94,7 +117,7 @@ export default function MechanicsList() {
     return params;
   }, [page, rowsPerPage, yearFilter, search, categoryFilter, locationFilter, statusFilter]);
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['admin-mechanics', page, rowsPerPage, search, categoryFilter, statusFilter, locationFilter, yearFilter],
     queryFn: () => getAdminMechanicsApi(buildFilterParams(page + 1)),
     enabled: isAdmin,
@@ -109,6 +132,80 @@ export default function MechanicsList() {
       queryClient.invalidateQueries({ queryKey: ['mechanics-dropdown'] }),
       queryClient.invalidateQueries({ queryKey: ['job-card-edit-mechanics'] }),
     ]);
+  };
+
+  const openAddDialog = () => {
+    setFormValues(createInitialForm());
+    setFormError('');
+    setShowAnnualFields(false);
+    setFormDialog({ open: true, editingId: null });
+  };
+
+  const openEditDialog = (row) => {
+    const openingCompleted = Math.max(0, Number(row.totalCompletedCount || 0) - Number(row.liveCompletedCount || 0));
+    setFormValues({
+      fullName: row.fullName || '',
+      mobileNo: row.mobileNo || '',
+      category: row.category === 'body-shop' ? 'body-shop' : 'mechanical',
+      locationId: row.locationId ? String(row.locationId) : '',
+      maxVehicleLimit: row.maxVehicleLimit ?? 3,
+      statsYear: row.statsYear ?? currentYear,
+      openingMonthlyCount: row.openingMonthlyCount ?? 0,
+      openingYearlyCount: row.openingYearlyCount ?? 0,
+      totalCompletedCount: openingCompleted,
+      isActive: Boolean(row.isActive),
+    });
+    setFormError('');
+    setShowAnnualFields(
+      Boolean(row.openingMonthlyCount || row.openingYearlyCount || openingCompleted)
+    );
+    setFormDialog({ open: true, editingId: row.id });
+  };
+
+  const closeFormDialog = () => {
+    if (saving) return;
+    setFormDialog({ open: false, editingId: null });
+    setFormError('');
+  };
+
+  const handleSaveMechanic = async (event) => {
+    event.preventDefault();
+    const trimmedName = formValues.fullName.trim();
+    if (!trimmedName) {
+      setFormError('Mechanic name is required');
+      return;
+    }
+
+    const payload = {
+      fullName: trimmedName,
+      mobileNo: formValues.mobileNo.trim() || null,
+      category: formValues.category || 'mechanical',
+      locationId: formValues.locationId ? Number(formValues.locationId) : null,
+      maxVehicleLimit: Number(formValues.maxVehicleLimit) || 3,
+      statsYear: Number(formValues.statsYear) || currentYear,
+      openingMonthlyCount: Math.max(0, Number(formValues.openingMonthlyCount) || 0),
+      openingYearlyCount: Math.max(0, Number(formValues.openingYearlyCount) || 0),
+      totalCompletedCount: Math.max(0, Number(formValues.totalCompletedCount) || 0),
+      isActive: Boolean(formValues.isActive),
+    };
+
+    try {
+      setSaving(true);
+      setFormError('');
+      if (formDialog.editingId) {
+        await updateAdminMechanicApi(formDialog.editingId, payload);
+        toastSuccess('Mechanic updated successfully');
+      } else {
+        await createAdminMechanicApi(payload);
+        toastSuccess('Mechanic added successfully');
+      }
+      setFormDialog({ open: false, editingId: null });
+      await refreshAll();
+    } catch (error) {
+      toastError(error?.message || 'Failed to save mechanic');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleToggleStatus = async (row) => {
@@ -200,15 +297,6 @@ export default function MechanicsList() {
 
   const columns = [
     {
-      header: 'EMP CODE',
-      accessor: 'employeeCode',
-      render: (row) => (
-        <Typography sx={{ fontWeight: 700, color: '#334155', fontSize: '0.85rem' }}>
-          {row.employeeCode}
-        </Typography>
-      ),
-    },
-    {
       header: 'MECHANIC NAME',
       render: (row) => (
         <Box>
@@ -224,23 +312,16 @@ export default function MechanicsList() {
     {
       header: 'CATEGORY',
       render: (row) => (
-        <Box>
-          <Chip
-            size="small"
-            label={row.category === 'body-shop' ? 'Body Shop' : 'Mechanical'}
-            sx={{
-              fontWeight: 600,
-              fontSize: '0.72rem',
-              bgcolor: row.category === 'body-shop' ? '#F3E8FF' : '#EFF6FF',
-              color: row.category === 'body-shop' ? '#7E22CE' : '#1D4ED8',
-            }}
-          />
-          {row.specialization && (
-            <Typography sx={{ fontSize: '0.7rem', color: '#64748B', mt: 0.4 }}>
-              {row.specialization}
-            </Typography>
-          )}
-        </Box>
+        <Chip
+          size="small"
+          label={row.category === 'body-shop' ? 'Body Shop' : 'Mechanical'}
+          sx={{
+            fontWeight: 600,
+            fontSize: '0.72rem',
+            bgcolor: row.category === 'body-shop' ? '#F3E8FF' : '#EFF6FF',
+            color: row.category === 'body-shop' ? '#7E22CE' : '#1D4ED8',
+          }}
+        />
       ),
     },
     {
@@ -310,11 +391,7 @@ export default function MechanicsList() {
       render: (row) => (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           <Tooltip title="Edit Mechanic">
-            <IconButton
-              size="small"
-              color="primary"
-              onClick={() => navigate(ROUTES.ADMIN_MASTER_MECHANICS_EDIT.replace(':id', row.id))}
-            >
+            <IconButton size="small" color="primary" onClick={() => openEditDialog(row)}>
               <Edit size={16} />
             </IconButton>
           </Tooltip>
@@ -380,11 +457,7 @@ export default function MechanicsList() {
             >
               Excel Actions
             </Button>
-            <Button
-              variant="primary"
-              leftIcon={Plus}
-              onClick={() => navigate(ROUTES.ADMIN_MASTER_MECHANICS_NEW)}
-            >
+            <Button variant="primary" leftIcon={Plus} onClick={openAddDialog}>
               Add Mechanic
             </Button>
           </Box>
@@ -414,9 +487,9 @@ export default function MechanicsList() {
       </Menu>
 
       <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap', alignItems: 'center' }}>
-        <Box sx={{ width: { xs: '100%', md: 300 } }}>
+        <Box sx={{ width: { xs: '100%', md: 280 } }}>
           <SearchBar
-            placeholder="Search name, code, mobile..."
+            placeholder="Search name or mobile..."
             value={search}
             onChange={(val) => {
               setSearch(val);
@@ -497,9 +570,178 @@ export default function MechanicsList() {
             setRowsPerPage(limit);
             setPage(0);
           }}
-          emptyMessage="No mechanics found. Add one or upload an Excel sheet."
+          emptyMessage="No mechanics found. Click Add Mechanic or upload an Excel sheet."
         />
       </Card>
+
+      <Dialog open={formDialog.open} onClose={closeFormDialog} maxWidth="sm" fullWidth>
+        <Box component="form" onSubmit={handleSaveMechanic} noValidate>
+          <DialogTitle sx={{ fontWeight: 700 }}>
+            {formDialog.editingId ? 'Edit Mechanic' : 'Add Mechanic'}
+          </DialogTitle>
+          <DialogContent sx={{ pt: '12px !important' }}>
+            <Grid container spacing={2}>
+              <Grid item xs={12}>
+                <TextField
+                  autoFocus
+                  fullWidth
+                  size="small"
+                  required
+                  label="Mechanic Name"
+                  placeholder="Enter mechanic name"
+                  value={formValues.fullName}
+                  onChange={(e) => {
+                    setFormValues((prev) => ({ ...prev, fullName: e.target.value }));
+                    if (formError) setFormError('');
+                  }}
+                  error={Boolean(formError)}
+                  helperText={formError}
+                />
+              </Grid>
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Mobile (Optional)"
+                  value={formValues.mobileNo}
+                  onChange={(e) => setFormValues((prev) => ({ ...prev, mobileNo: e.target.value }))}
+                />
+              </Grid>
+              <Grid item xs={12} sm={6}>
+                <FormControl fullWidth size="small">
+                  <InputLabel>Category</InputLabel>
+                  <Select
+                    label="Category"
+                    value={formValues.category}
+                    onChange={(e) => setFormValues((prev) => ({ ...prev, category: e.target.value }))}
+                  >
+                    <MenuItem value="mechanical">Mechanical</MenuItem>
+                    <MenuItem value="body-shop">Body Shop</MenuItem>
+                  </Select>
+                </FormControl>
+              </Grid>
+              <Grid item xs={12} sm={8}>
+                <FormControl fullWidth size="small">
+                  <InputLabel>Location (Optional)</InputLabel>
+                  <Select
+                    label="Location (Optional)"
+                    value={formValues.locationId}
+                    onChange={(e) => setFormValues((prev) => ({ ...prev, locationId: e.target.value }))}
+                  >
+                    <MenuItem value="">All Locations</MenuItem>
+                    {locations.map((loc) => (
+                      <MenuItem key={loc.id} value={String(loc.id)}>
+                        {loc.locationName}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Grid>
+              <Grid item xs={12} sm={4}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  type="number"
+                  label="Max Vehicles"
+                  inputProps={{ min: 1, max: 20 }}
+                  value={formValues.maxVehicleLimit}
+                  onChange={(e) => setFormValues((prev) => ({ ...prev, maxVehicleLimit: e.target.value }))}
+                />
+              </Grid>
+
+              <Grid item xs={12}>
+                <Box
+                  onClick={() => setShowAnnualFields((prev) => !prev)}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    px: 1.5,
+                    py: 1,
+                    borderRadius: 1.5,
+                    bgcolor: '#F8FAFC',
+                    border: '1px solid #E2E8F0',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Typography variant="body2" fontWeight={600} color="#334155">
+                    Annual Opening Counts (Optional)
+                  </Typography>
+                  {showAnnualFields ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                </Box>
+                <Collapse in={showAnnualFields}>
+                  <Grid container spacing={2} sx={{ pt: 2 }}>
+                    <Grid item xs={6} sm={3}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        type="number"
+                        label="Stats Year"
+                        value={formValues.statsYear}
+                        onChange={(e) => setFormValues((prev) => ({ ...prev, statsYear: e.target.value }))}
+                      />
+                    </Grid>
+                    <Grid item xs={6} sm={3}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        type="number"
+                        label="Opening Month"
+                        inputProps={{ min: 0 }}
+                        value={formValues.openingMonthlyCount}
+                        onChange={(e) => setFormValues((prev) => ({ ...prev, openingMonthlyCount: e.target.value }))}
+                      />
+                    </Grid>
+                    <Grid item xs={6} sm={3}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        type="number"
+                        label="Opening Year"
+                        inputProps={{ min: 0 }}
+                        value={formValues.openingYearlyCount}
+                        onChange={(e) => setFormValues((prev) => ({ ...prev, openingYearlyCount: e.target.value }))}
+                      />
+                    </Grid>
+                    <Grid item xs={6} sm={3}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        type="number"
+                        label="Completed"
+                        inputProps={{ min: 0 }}
+                        value={formValues.totalCompletedCount}
+                        onChange={(e) => setFormValues((prev) => ({ ...prev, totalCompletedCount: e.target.value }))}
+                      />
+                    </Grid>
+                  </Grid>
+                </Collapse>
+              </Grid>
+
+              <Grid item xs={12}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={Boolean(formValues.isActive)}
+                      onChange={(e) => setFormValues((prev) => ({ ...prev, isActive: e.target.checked }))}
+                      color="success"
+                    />
+                  }
+                  label={formValues.isActive ? 'Active' : 'Inactive'}
+                />
+              </Grid>
+            </Grid>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+            <Button variant="outline" onClick={closeFormDialog} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" isLoading={saving}>
+              {formDialog.editingId ? 'Save Changes' : 'Add Mechanic'}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
 
       <ConfirmDeleteDialog
         open={Boolean(deleteTarget)}

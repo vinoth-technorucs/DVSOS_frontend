@@ -17,7 +17,6 @@ import ServiceCategoryForm from '../pages/Masters/ServiceCategoryForm';
 import ServiceItems from '../pages/Masters/ServiceItems';
 import ServiceItemForm from '../pages/Masters/ServiceItemForm';
 import MechanicsList from '../pages/Masters/MechanicsList';
-import MechanicForm from '../pages/Masters/MechanicForm';
 import StateList from '../pages/Masters/StateList';
 import StateForm from '../pages/Masters/StateForm';
 import BrandList from '../pages/Masters/BrandList';
@@ -159,8 +158,6 @@ export const router = createBrowserRouter([
               { path: 'master-items/edit/:slug', element: <ServiceItemForm /> },
               { path: 'master-items/:slug/edit', element: <LegacyMasterEditRedirect basePath="master-items" /> },
               { path: 'master-mechanics', element: <MechanicsList /> },
-              { path: 'master-mechanics/new', element: <MechanicForm /> },
-              { path: 'master-mechanics/edit/:id', element: <MechanicForm /> },
               { path: 'master-states', element: <StateList /> },
               { path: 'master-states/new', element: <StateForm /> },
               { path: 'master-states/edit/:slug', element: <StateForm /> },

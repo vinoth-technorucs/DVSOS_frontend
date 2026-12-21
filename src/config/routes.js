@@ -36,8 +36,6 @@ export const ROUTES = {
   ADMIN_MASTER_ITEMS_EDIT: '/master-items/edit/:slug',
 
   ADMIN_MASTER_MECHANICS: '/master-mechanics',
-  ADMIN_MASTER_MECHANICS_NEW: '/master-mechanics/new',
-  ADMIN_MASTER_MECHANICS_EDIT: '/master-mechanics/edit/:id',
 
   ADMIN_MODULES: '/modules',
   ADMIN_MODULES_NEW: '/modules/new',
