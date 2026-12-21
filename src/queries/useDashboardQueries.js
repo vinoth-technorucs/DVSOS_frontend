@@ -9,6 +9,7 @@ export const useAdminDashboard = () => {
       return response;
     },
     staleTime: 60000,
+    refetchInterval: 60000,
   });
 };
 
@@ -30,6 +31,7 @@ export const useMDDashboard = () => {
       return await getMDDashboardApi();
     },
     staleTime: 60000,
+    refetchInterval: 60000,
   });
 };
 

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Box, Card, Grid, Typography, CircularProgress } from '@mui/material';
 import {
   AlertTriangle,
@@ -15,6 +15,7 @@ import VehicleNumberPlate from '../../components/common/VehicleNumberPlate';
 import { ROUTES } from '../../config/routes';
 import { getManagerDashboardApi } from '../../api/dashboardApi';
 import useAuthStore from '../../store/useAuthStore';
+import { socket } from '../../socket/socket';
 import Loader from '../../components/common/Loader';
 import KpiCard from '../../components/common/KpiCard';
 
@@ -75,24 +76,57 @@ export default function ManagerDashboard() {
     pagination: { total: 0 }
   });
 
-  useEffect(() => {
-    const fetchDashboard = async () => {
-      try {
-        setTableLoading(true);
-        const response = await getManagerDashboardApi({ page: page + 1, limit });
-        if (response.success) {
-          setData(response.data || { kpis: [], pipeline: [], vehicles: [], pagination: { total: 0 } });
-        }
-      } catch (error) {
-        console.error('Failed to fetch manager dashboard:', error);
-      } finally {
-        setInitialLoading(false);
-        setTableLoading(false);
+  const refreshTimerRef = useRef(null);
+
+  const fetchDashboard = useCallback(async () => {
+    try {
+      setTableLoading(true);
+      const response = await getManagerDashboardApi({ page: page + 1, limit });
+      if (response.success) {
+        setData(response.data || { kpis: [], pipeline: [], vehicles: [], pagination: { total: 0 } });
       }
+    } catch (error) {
+      console.error('Failed to fetch manager dashboard:', error);
+    } finally {
+      setInitialLoading(false);
+      setTableLoading(false);
+    }
+  }, [page, limit]);
+
+  useEffect(() => {
+    fetchDashboard();
+  }, [fetchDashboard]);
+
+  useEffect(() => {
+    const handleRealtimeRefresh = () => {
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+      }
+      refreshTimerRef.current = setTimeout(() => {
+        fetchDashboard();
+        refreshTimerRef.current = null;
+      }, 300);
     };
 
-    fetchDashboard();
-  }, [page, limit]);
+    const events = [
+      'jobCardStatusChanged',
+      'jobCardQueueUpdate',
+      'queueUpdate',
+      'gate-entry-assigned',
+      'gate-entry-updated',
+      'additional-work-updated',
+      'stage-completed',
+    ];
+
+    events.forEach((event) => socket.on(event, handleRealtimeRefresh));
+    return () => {
+      events.forEach((event) => socket.off(event, handleRealtimeRefresh));
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+    };
+  }, [fetchDashboard]);
   const jobCardColumns = [
     {
       header: 'Job Card',

@@ -172,5 +172,6 @@ export const useMdDashboard = (params) => {
       return res?.data || res;
     },
     staleTime: 30000,
+    refetchInterval: 60000,
   });
 };

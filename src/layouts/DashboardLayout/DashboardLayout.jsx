@@ -6,16 +6,20 @@ import Topbar from "../../components/shared/Topbar";
 import NotificationPopup from "../../components/shared/NotificationPopup";
 import useUIStore from "../../store/useUIStore";
 import useAuthStore from "../../store/useAuthStore";
-import { isAdminRole } from "../../utils/authAccess";
+import { isAdminRole, isManagingDirectorRole } from "../../utils/authAccess";
+import { useRealtimeSync } from "../../hooks/useRealtimeSync";
 
 export default function DashboardLayout() {
   const theme = useTheme();
   const isLaptop = useMediaQuery("(max-width: 1366px)");
   const { sidebarCollapsed } = useUIStore();
   const { user } = useAuthStore();
-  const isAdmin = isAdminRole(user?.role?.slug || user?.role, user);
+  const userRole = user?.role?.slug || user?.role;
+  const hideNotificationPopup = isAdminRole(userRole, user) || isManagingDirectorRole(userRole, user);
   const [userHasToggled, setUserHasToggled] = useState(false);
   const [lastCollapsedVal, setLastCollapsedVal] = useState(sidebarCollapsed);
+
+  useRealtimeSync();
 
   useEffect(() => {
     if (sidebarCollapsed !== lastCollapsedVal) {
@@ -48,7 +52,7 @@ export default function DashboardLayout() {
         }}
       >
         <Topbar />
-        {!isAdmin && <NotificationPopup />}
+        {!hideNotificationPopup && <NotificationPopup />}
         <Box
           component="main"
           sx={{ flexGrow: 1, pb: { xs: 2, md: 3 }, pt: { xs: 1, md: 2 }, overflowY: "auto" }}

@@ -18,8 +18,11 @@ if (!window.__dvdsos_socket) {
 
 export const socket = window.__dvdsos_socket;
 
-// No-op — socket manages its own connection as a singleton
-export const connectSocket = () => {};
+export const connectSocket = () => {
+  if (!socket.connected) {
+    socket.connect();
+  }
+};
 
 export const disconnectSocket = () => {
   if (socket.connected) {

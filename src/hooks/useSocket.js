@@ -1,5 +1,5 @@
-import { useEffect, useCallback } from 'react';
-import { socket, connectSocket, disconnectSocket } from '../socket/socket';
+import { useEffect, useCallback, useRef } from 'react';
+import { socket, connectSocket } from '../socket/socket';
 import useAuthStore from '../store/useAuthStore';
 
 const SOCKET_EVENTS = {
@@ -15,18 +15,26 @@ const SOCKET_EVENTS = {
 
 export const useSocket = (handlers = {}) => {
   const { isAuthenticated } = useAuthStore();
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+
   useEffect(() => {
     if (!isAuthenticated) return;
     connectSocket();
-    Object.entries(handlers).forEach(([event, handler]) => {
-      socket.on(event, handler);
+
+    const eventNames = Object.keys(handlersRef.current);
+    const wrappedHandlers = eventNames.map((event) => {
+      const listener = (...args) => {
+        handlersRef.current[event]?.(...args);
+      };
+      socket.on(event, listener);
+      return [event, listener];
     });
 
     return () => {
-      Object.entries(handlers).forEach(([event, handler]) => {
-        socket.off(event, handler);
+      wrappedHandlers.forEach(([event, listener]) => {
+        socket.off(event, listener);
       });
-      disconnectSocket();
     };
   }, [isAuthenticated]);
 

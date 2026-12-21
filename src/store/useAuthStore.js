@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { hasMenuAction } from '../utils/authAccess';
+import { disconnectSocket } from '../socket/socket';
 
 const useAuthStore = create((set, get) => ({
   user: null,
@@ -15,6 +16,7 @@ const useAuthStore = create((set, get) => ({
 
   logout: () => {
     localStorage.removeItem('token');
+    disconnectSocket();
     set({ user: null, role: null, menus: [], token: null, isAuthenticated: false });
   },
 

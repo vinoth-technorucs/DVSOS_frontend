@@ -194,12 +194,16 @@ export default function GateEntryList({ onAddClick, onViewClick, onEntryClick })
   }, [page, limit, debSearch, statusFilter, serviceTypeFilter, fromDate, toDate, scope]);
 
   useEffect(() => {
-    const handleAssigned = () => {
+    const handleGateEntryRefresh = () => {
       fetchEntries();
     };
-    socket.on('gate-entry-assigned', handleAssigned);
+    socket.on('gate-entry-assigned', handleGateEntryRefresh);
+    socket.on('gate-entry-updated', handleGateEntryRefresh);
+    socket.on('jobCardStatusChanged', handleGateEntryRefresh);
     return () => {
-      socket.off('gate-entry-assigned', handleAssigned);
+      socket.off('gate-entry-assigned', handleGateEntryRefresh);
+      socket.off('gate-entry-updated', handleGateEntryRefresh);
+      socket.off('jobCardStatusChanged', handleGateEntryRefresh);
     };
   }, [page, limit, debSearch, statusFilter, serviceTypeFilter, fromDate, toDate, scope]);
 

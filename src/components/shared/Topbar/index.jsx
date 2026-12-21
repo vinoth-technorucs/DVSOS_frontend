@@ -147,13 +147,17 @@ export default function Topbar() {
     };
 
     socket.on("notification-created", handleRefresh);
+    socket.on("new-notification", handleRefresh);
     socket.on("notification-read", handleRefresh);
     socket.on("notification-read-all", handleRefresh);
+    socket.on("connect", handleRefresh);
 
     return () => {
       socket.off("notification-created", handleRefresh);
+      socket.off("new-notification", handleRefresh);
       socket.off("notification-read", handleRefresh);
       socket.off("notification-read-all", handleRefresh);
+      socket.off("connect", handleRefresh);
     };
   }, [canReadNotifications]);
 

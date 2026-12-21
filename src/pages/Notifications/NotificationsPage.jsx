@@ -11,6 +11,7 @@ import {
   markAllNotificationsReadApi
 } from '../../api/notificationApi';
 import { usePermissions } from '../../hooks/usePermissions';
+import { socket } from '../../socket/socket';
 
 const getIcon = (type) => {
   const t = String(type || '').toUpperCase();
@@ -61,6 +62,26 @@ export default function NotificationsPage({ title = 'Notifications' }) {
 
   useEffect(() => {
     fetchNotifications();
+  }, [tab]);
+
+  useEffect(() => {
+    const handleRefresh = () => {
+      fetchNotifications();
+    };
+
+    socket.on('notification-created', handleRefresh);
+    socket.on('new-notification', handleRefresh);
+    socket.on('notification-read', handleRefresh);
+    socket.on('notification-read-all', handleRefresh);
+    socket.on('connect', handleRefresh);
+
+    return () => {
+      socket.off('notification-created', handleRefresh);
+      socket.off('new-notification', handleRefresh);
+      socket.off('notification-read', handleRefresh);
+      socket.off('notification-read-all', handleRefresh);
+      socket.off('connect', handleRefresh);
+    };
   }, [tab]);
 
   const filteredNotifs = notifications;

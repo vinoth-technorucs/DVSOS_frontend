@@ -4,7 +4,7 @@ import { Dialog, DialogTitle, DialogContent, DialogActions, Button, Typography, 
 import { AlertTriangle, X } from "lucide-react";
 import { socket } from "../../../socket/socket";
 import useAuthStore from "../../../store/useAuthStore";
-import { isAdminRole } from "../../../utils/authAccess";
+import { isAdminRole, isManagingDirectorRole } from "../../../utils/authAccess";
 import { getNotificationsApi, markNotificationReadApi, } from "../../../api/notificationApi";
 
 export function resolveStageRedirection(rawStatusCode, title = "", message = "", type = "") {
@@ -282,7 +282,8 @@ function mergeItemIntoGroups(groupsList, item) {
 export default function NotificationPopup() {
   const { user } = useAuthStore();
   const navigate = useNavigate();
-  const isAdmin = isAdminRole(user?.role?.slug || user?.role, user);
+  const userRole = user?.role?.slug || user?.role;
+  const isPopupDisabled = isAdminRole(userRole, user) || isManagingDirectorRole(userRole, user);
   const [open, setOpen] = useState(false);
   const [queue, setQueue] = useState([]);
   const [current, setCurrent] = useState(null);
@@ -362,7 +363,7 @@ export default function NotificationPopup() {
   // On login: Fetch missed notifications from DB and group them by stage (skipped for Admin)
   useEffect(() => {
     const userId = user?.id || user?.userId;
-    if (!userId || isAdmin) {
+    if (!userId || isPopupDisabled) {
       initialFetchDone.current = false;
       return;
     }
@@ -420,12 +421,12 @@ export default function NotificationPopup() {
     };
 
     fetchMissed();
-  }, [user?.id, user?.userId, isAdmin]);
+  }, [user?.id, user?.userId, isPopupDisabled]);
 
-  // Real-time: socket events push new notifications and merge dynamically into groups (skipped for Admin)
+  // Real-time: socket events push new notifications and merge dynamically into groups (skipped for Admin and MD)
   useEffect(() => {
     const userId = user?.id || user?.userId;
-    if (!userId || isAdmin) return;
+    if (!userId || isPopupDisabled) return;
 
     const joinRoom = () => {
       socket.emit("join_user_room", userId);
@@ -533,9 +534,9 @@ export default function NotificationPopup() {
       socket.off("notification-read", handleNotificationRead);
       socket.off("notification-read-all", handleNotificationReadAll);
     };
-  }, [user?.id, user?.userId, isAdmin]);
+  }, [user?.id, user?.userId, isPopupDisabled]);
 
-  if (!current || isAdmin) return null;
+  if (!current || isPopupDisabled) return null;
 
   const jobCardCount = current.jobCards?.length || 0;
 
