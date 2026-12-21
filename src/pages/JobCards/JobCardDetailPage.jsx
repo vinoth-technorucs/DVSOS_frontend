@@ -16,6 +16,7 @@ import { toastSuccess, toastError } from '../../notifications/toast';
 import { postponeJobCardServiceApi, resumeJobCardServiceApi } from '../../api/jobCardApi';
 import { getMechanicsDropdownApi } from '../../api/userApi';
 import { getMechanicWorkloadMeta } from '../../utils/mechanicWorkload';
+import MechanicAutocomplete from '../../components/common/MechanicAutocomplete';
 import { adminBayApi } from '../../api/adminBayApi';
 import useAuthStore from '../../store/useAuthStore';
 import CustomerWhatsAppChatModal from '../../components/chat/CustomerWhatsAppChatModal';
@@ -2055,52 +2056,15 @@ export default function JobCardDetailPage() {
             Resuming this service will reassign it and lock the bay.
           </Typography>
 
-          <FormControl fullWidth size="small" variant="outlined">
-            <InputLabel>Mechanic</InputLabel>
-            <Select
-              value={selectedMechanic}
-              label="Mechanic"
-              onChange={(e) => setSelectedMechanic(e.target.value)}
-              sx={{ borderRadius: 2 }}
-              MenuProps={{
-                PaperProps: {
-                  sx: {
-                    maxHeight: 240,
-                  },
-                },
-              }}
-            >
-              {isMechanicsLoading && <MenuItem disabled value="">Loading mechanics...</MenuItem>}
-              {!isMechanicsLoading && mechanics.length === 0 && <MenuItem disabled value="">No active mechanics found</MenuItem>}
-              {mechanics.map((mechanic) => {
-                const isSameAssigned = String(resumeModal.item?.assignedUserId || resumeModal.item?.assignedUser?.id || '') === String(mechanic.id);
-                const meta = getMechanicWorkloadMeta(mechanic, { allowCurrent: isSameAssigned });
-                return (
-                  <MenuItem key={mechanic.id} value={mechanic.id} disabled={meta.isFull}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 2 }}>
-                      <Box>
-                        <Typography sx={{ fontSize: '0.875rem', fontWeight: 500, lineHeight: 1.25 }}>
-                          {mechanic.fullName}{mechanic.employeeCode ? ` - ${mechanic.employeeCode}` : ''}
-                        </Typography>
-                        <Typography sx={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 500 }}>
-                          {meta.periodSummary}
-                        </Typography>
-                      </Box>
-                      <Chip
-                        size="small"
-                        label={meta.statusText}
-                        sx={{
-                          height: 20, fontSize: '0.68rem', fontWeight: 700,
-                          border: '1px solid',
-                          ...meta.chipColors,
-                        }}
-                      />
-                    </Box>
-                  </MenuItem>
-                );
-              })}
-            </Select>
-          </FormControl>
+          <MechanicAutocomplete
+            mechanics={mechanics}
+            value={selectedMechanic}
+            onChange={(val) => setSelectedMechanic(val)}
+            loading={isMechanicsLoading}
+            label="Mechanic"
+            placeholder="Search mechanic by name, code, or mobile..."
+            allowCurrentIds={[resumeModal.item?.assignedUserId || resumeModal.item?.assignedUser?.id].filter(Boolean)}
+          />
 
           <FormControl fullWidth size="small" variant="outlined">
             <InputLabel>Bay</InputLabel>

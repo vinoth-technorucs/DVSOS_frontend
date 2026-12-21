@@ -27,6 +27,7 @@ const JOB_CARD_INVALIDATION_KEYS = [
   ['approvals'],
   ['mechanics-dropdown'],
   ['job-card-edit-mechanics'],
+  ['admin-mechanics'],
 ];
 
 const GATE_ENTRY_INVALIDATION_KEYS = [
@@ -80,18 +81,21 @@ export const useRealtimeSync = () => {
     const handleJobCardSync = () => scheduleInvalidation('jobCards', JOB_CARD_INVALIDATION_KEYS);
     const handleGateEntrySync = () => scheduleInvalidation('gateEntries', GATE_ENTRY_INVALIDATION_KEYS);
     const handleAdditionalWorkSync = () => scheduleInvalidation('additionalWork', ADDITIONAL_WORK_INVALIDATION_KEYS);
+    const handleMechanicsSync = () => scheduleInvalidation('mechanics', [['mechanics-dropdown'], ['job-card-edit-mechanics'], ['admin-mechanics']]);
 
     joinRooms();
     socket.on('connect', joinRooms);
     JOB_CARD_EVENTS.forEach((event) => socket.on(event, handleJobCardSync));
     GATE_ENTRY_EVENTS.forEach((event) => socket.on(event, handleGateEntrySync));
     ADDITIONAL_WORK_EVENTS.forEach((event) => socket.on(event, handleAdditionalWorkSync));
+    socket.on('mechanics-updated', handleMechanicsSync);
 
     return () => {
       socket.off('connect', joinRooms);
       JOB_CARD_EVENTS.forEach((event) => socket.off(event, handleJobCardSync));
       GATE_ENTRY_EVENTS.forEach((event) => socket.off(event, handleGateEntrySync));
       ADDITIONAL_WORK_EVENTS.forEach((event) => socket.off(event, handleAdditionalWorkSync));
+      socket.off('mechanics-updated', handleMechanicsSync);
 
       Object.values(pendingTimersRef.current).forEach((timerId) => clearTimeout(timerId));
       pendingTimersRef.current = {};

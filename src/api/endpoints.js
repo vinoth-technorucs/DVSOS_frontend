@@ -108,12 +108,26 @@ export const ENDPOINTS = {
   // Users
   USERS: {
     LIST: '/users/list',
-    MECHANICS_DROPDOWN: '/users/mechanics/dropdown',
+    MECHANICS_DROPDOWN: '/mechanics/dropdown',
     CREATE: '/users/create',
     DETAIL: (id) => `/users/detail/${id}`,
     UPDATE: (id) => `/users/update/${id}`,
     DELETE: (id) => `/users/delete/${id}`,
     CHANGE_PASSWORD: '/users/change-password',
+  },
+
+  MECHANICS: {
+    DROPDOWN: '/mechanics/dropdown',
+    ADMIN_LIST: '/admin/mechanics/list',
+    ADMIN_DETAIL: (id) => `/admin/mechanics/detail/${id}`,
+    ADMIN_CREATE: '/admin/mechanics/create',
+    ADMIN_UPDATE: (id) => `/admin/mechanics/update/${id}`,
+    ADMIN_STATUS: (id) => `/admin/mechanics/status/${id}`,
+    ADMIN_DELETE: (id) => `/admin/mechanics/delete/${id}`,
+    ADMIN_BULK_DELETE: '/admin/mechanics/bulk-delete',
+    ADMIN_IMPORT: '/admin/mechanics/import',
+    ADMIN_EXPORT: '/admin/mechanics/export',
+    ADMIN_EXPORT_TEMPLATE: '/admin/mechanics/export-template',
   },
 
   // Customers

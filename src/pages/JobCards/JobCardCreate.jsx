@@ -23,6 +23,7 @@ import { getCrmServiceCategoriesApi, getCrmServiceItemsApi, getJobCardServiceSta
 import { assignQueueWorkApi, reassignQueueWorkApi } from '../../api/queueApi';
 import { getMechanicsDropdownApi } from '../../api/userApi';
 import { getMechanicWorkloadMeta } from '../../utils/mechanicWorkload';
+import MechanicAutocomplete from '../../components/common/MechanicAutocomplete';
 import { adminBayApi } from '../../api/adminBayApi';
 import { getDepartmentFromModules, hasReadableModule } from '../../utils/authAccess';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -1680,65 +1681,18 @@ export default function JobCardCreate() {
             isConfirming={assignMutation.isPending}
           >
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, pt: 1 }}>
-              <FormControl fullWidth size="small" variant="outlined">
-                <InputLabel>{assigneeLabel}</InputLabel>
-                <Select
-                  value={selectedAssignUser}
-                  label={assigneeLabel}
-                  onChange={(event) => setSelectedAssignUser(event.target.value)}
-                  disabled={isMechanicsLoading || assignMutation.isPending}
-                  sx={{ borderRadius: 2 }}
-                  MenuProps={{
-                    PaperProps: {
-                      sx: {
-                        maxHeight: 240,
-                      },
-                    },
-                  }}
-                >
-                  {isMechanicsLoading && (
-                    <MenuItem disabled value="">
-                      Loading {assigneeLabel.toLowerCase()}s...
-                    </MenuItem>
-                  )}
-                  {!isMechanicsLoading && mechanics.length === 0 && (
-                    <MenuItem disabled value="">
-                      No active {assigneeLabel.toLowerCase()}s found
-                    </MenuItem>
-                  )}
-                  {mechanics.map((mechanic) => {
-                    const isAlreadyAssignedToThisJob = activeAssignmentDetails.some(
-                      (assignment) => String(assignment.assignedUserId || assignment.assignedUser?.id) === String(mechanic.id)
-                    );
-                    const meta = getMechanicWorkloadMeta(mechanic, { allowCurrent: isAlreadyAssignedToThisJob });
-                    return (
-                      <MenuItem key={mechanic.id} value={mechanic.id} disabled={meta.isFull}>
-                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 2 }}>
-                          <Box>
-                            <Typography sx={{ fontSize: '0.875rem', fontWeight: 500, lineHeight: 1.25 }}>
-                              {mechanic.fullName}{mechanic.employeeCode ? ` - ${mechanic.employeeCode}` : ''}
-                            </Typography>
-                            <Typography sx={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 500 }}>
-                              {meta.periodSummary}
-                            </Typography>
-                          </Box>
-                          <Chip
-                            size="small"
-                            label={meta.statusText}
-                            sx={{
-                              height: 20,
-                              fontSize: '0.68rem',
-                              fontWeight: 700,
-                              border: '1px solid',
-                              ...meta.chipColors,
-                            }}
-                          />
-                        </Box>
-                      </MenuItem>
-                    );
-                  })}
-                </Select>
-              </FormControl>
+              <MechanicAutocomplete
+                mechanics={mechanics}
+                value={selectedAssignUser}
+                onChange={(val) => setSelectedAssignUser(val)}
+                loading={isMechanicsLoading}
+                disabled={assignMutation.isPending}
+                label={assigneeLabel}
+                placeholder={`Search ${assigneeLabel.toLowerCase()} by name, code, or mobile...`}
+                allowCurrentIds={activeAssignmentDetails
+                  .map((assignment) => assignment.assignedUserId || assignment.assignedUser?.id)
+                  .filter(Boolean)}
+              />
 
               <FormControl fullWidth size="small" variant="outlined">
                 <InputLabel>Bay</InputLabel>

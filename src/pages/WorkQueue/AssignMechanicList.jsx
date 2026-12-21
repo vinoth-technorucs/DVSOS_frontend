@@ -18,6 +18,7 @@ import { getMechanicsDropdownApi } from '../../api/userApi';
 import { adminBayApi } from '../../api/adminBayApi';
 import { getDepartmentFromModules } from '../../utils/authAccess';
 import { getMechanicWorkloadMeta } from '../../utils/mechanicWorkload';
+import MechanicAutocomplete from '../../components/common/MechanicAutocomplete';
 import { usePermissions } from '../../hooks/usePermissions';
 import { ROUTES } from '../../config/routes';
 
@@ -495,61 +496,14 @@ export default function AssignMechanicList() {
               Please assign a {assigneeLabel.toLowerCase()} for job <strong>{assignModal.item.jobCardNo || assignModal.item.id}</strong>.
             </Typography>
 
-            <FormControl fullWidth size="small" variant="outlined">
-              <InputLabel>{assigneeLabel}</InputLabel>
-              <Select
-                value={selectedMechanic}
-                label={assigneeLabel}
-                onChange={(e) => setSelectedMechanic(e.target.value)}
-                sx={{ borderRadius: 2 }}
-                MenuProps={{
-                  PaperProps: {
-                    sx: {
-                      maxHeight: 240,
-                    },
-                  },
-                }}
-              >
-                {isMechanicsLoading && (
-                  <MenuItem disabled value="">
-                    Loading {assigneeLabel.toLowerCase()}s...
-                  </MenuItem>
-                )}
-                {!isMechanicsLoading && mechanics.length === 0 && (
-                  <MenuItem disabled value="">
-                    No active {assigneeLabel.toLowerCase()}s found
-                  </MenuItem>
-                )}
-                {mechanics.map((mechanic) => {
-                  const meta = getMechanicWorkloadMeta(mechanic);
-                  return (
-                    <MenuItem key={mechanic.id} value={mechanic.id} disabled={meta.isFull}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 2 }}>
-                        <Box>
-                          <Typography sx={{ fontSize: '0.875rem', fontWeight: 500, lineHeight: 1.25 }}>
-                            {mechanic.fullName}{mechanic.employeeCode ? ` - ${mechanic.employeeCode}` : ''}
-                          </Typography>
-                          <Typography sx={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 500 }}>
-                            {meta.periodSummary}
-                          </Typography>
-                        </Box>
-                        <Chip
-                          size="small"
-                          label={meta.statusText}
-                          sx={{
-                            height: 20,
-                            fontSize: '0.68rem',
-                            fontWeight: 700,
-                            border: '1px solid',
-                            ...meta.chipColors,
-                          }}
-                        />
-                      </Box>
-                    </MenuItem>
-                  );
-                })}
-              </Select>
-            </FormControl>
+            <MechanicAutocomplete
+              mechanics={mechanics}
+              value={selectedMechanic}
+              onChange={(val) => setSelectedMechanic(val)}
+              loading={isMechanicsLoading}
+              label={assigneeLabel}
+              placeholder={`Search ${assigneeLabel.toLowerCase()} by name, code, or mobile...`}
+            />
 
             <FormControl fullWidth size="small" variant="outlined">
               <InputLabel>Bay</InputLabel>
