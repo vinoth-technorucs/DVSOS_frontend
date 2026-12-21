@@ -17,6 +17,7 @@ import { skipJobCardDepartmentApi } from '../../api/jobCardApi';
 import { getMechanicsDropdownApi } from '../../api/userApi';
 import { adminBayApi } from '../../api/adminBayApi';
 import { getDepartmentFromModules } from '../../utils/authAccess';
+import { getMechanicWorkloadMeta } from '../../utils/mechanicWorkload';
 import { usePermissions } from '../../hooks/usePermissions';
 import { ROUTES } from '../../config/routes';
 
@@ -78,7 +79,7 @@ export default function AssignMechanicList() {
     queryKey: ['mechanics-dropdown', role, locationId, queueCategory],
     queryFn: () => getMechanicsDropdownApi({ locationId, category: queueCategory }),
     enabled: !!role,
-    staleTime: 60000
+    staleTime: 0
   });
 
   const { data: baysResponse, isLoading: isBaysLoading } = useQuery({
@@ -149,6 +150,8 @@ export default function AssignMechanicList() {
       await queryClient.invalidateQueries({ queryKey: ['assign-mechanic-queue'] });
       await queryClient.invalidateQueries({ queryKey: ['assignment-bays'] });
       await queryClient.invalidateQueries({ queryKey: ['job-cards'] });
+      await queryClient.invalidateQueries({ queryKey: ['mechanics-dropdown'] });
+      await queryClient.invalidateQueries({ queryKey: ['job-card-edit-mechanics'] });
       setLocalJobs((currentJobs) => currentJobs.filter((job) => {
         const currentJobCardId = job.jobCardId || job.id;
         const assignedJobCardId = assignModal.item?.jobCardId || assignModal.item?.id;
@@ -341,6 +344,14 @@ export default function AssignMechanicList() {
       return;
     }
 
+    const selectedMeta = getMechanicWorkloadMeta(selectedMechanicUser);
+    if (selectedMeta.isFull) {
+      toastError(
+        `${selectedMechanicUser?.fullName || assigneeLabel} has reached the maximum limit of ${selectedMeta.maxLimit} active vehicles (${selectedMeta.activeCount}/${selectedMeta.maxLimit}).`
+      );
+      return;
+    }
+
     if (!selectedBay) {
       toastInfo('Please select a bay');
       return;
@@ -510,25 +521,27 @@ export default function AssignMechanicList() {
                   </MenuItem>
                 )}
                 {mechanics.map((mechanic) => {
-                  const isBusy = mechanic.activeJobCount > 0;
-                  const statusText = mechanic.availabilityLabel || (isBusy ? `Busy (${mechanic.activeJobCount} job${mechanic.activeJobCount > 1 ? 's' : ''})` : 'Available');
+                  const meta = getMechanicWorkloadMeta(mechanic);
                   return (
-                    <MenuItem key={mechanic.id} value={mechanic.id}>
+                    <MenuItem key={mechanic.id} value={mechanic.id} disabled={meta.isFull}>
                       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 2 }}>
-                        <Typography sx={{ fontSize: '0.875rem', fontWeight: 500 }}>
-                          {mechanic.fullName}{mechanic.employeeCode ? ` - ${mechanic.employeeCode}` : ''}
-                        </Typography>
+                        <Box>
+                          <Typography sx={{ fontSize: '0.875rem', fontWeight: 500, lineHeight: 1.25 }}>
+                            {mechanic.fullName}{mechanic.employeeCode ? ` - ${mechanic.employeeCode}` : ''}
+                          </Typography>
+                          <Typography sx={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 500 }}>
+                            {meta.periodSummary}
+                          </Typography>
+                        </Box>
                         <Chip
                           size="small"
-                          label={statusText}
+                          label={meta.statusText}
                           sx={{
                             height: 20,
                             fontSize: '0.68rem',
                             fontWeight: 700,
-                            bgcolor: isBusy ? '#FEF3C7' : '#DCFCE7',
-                            color: isBusy ? '#B45309' : '#15803D',
                             border: '1px solid',
-                            borderColor: isBusy ? '#FCD34D' : '#86EFAC',
+                            ...meta.chipColors,
                           }}
                         />
                       </Box>

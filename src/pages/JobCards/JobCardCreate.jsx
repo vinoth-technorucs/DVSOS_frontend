@@ -22,6 +22,7 @@ import { usePermissions } from '../../hooks/usePermissions';
 import { getCrmServiceCategoriesApi, getCrmServiceItemsApi, getJobCardServiceStatusesApi, updateJobCardApi } from '../../api/jobCardApi';
 import { assignQueueWorkApi, reassignQueueWorkApi } from '../../api/queueApi';
 import { getMechanicsDropdownApi } from '../../api/userApi';
+import { getMechanicWorkloadMeta } from '../../utils/mechanicWorkload';
 import { adminBayApi } from '../../api/adminBayApi';
 import { getDepartmentFromModules, hasReadableModule } from '../../utils/authAccess';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -600,7 +601,7 @@ export default function JobCardCreate() {
     queryKey: ['job-card-edit-mechanics', locationId, assignmentCategory],
     queryFn: () => getMechanicsDropdownApi({ locationId, category: assignmentCategory }),
     enabled: isEditMode && assignModalOpen,
-    staleTime: 60000
+    staleTime: 0
   });
 
   const { data: baysResponse, isLoading: isBaysLoading } = useQuery({
@@ -626,6 +627,8 @@ export default function JobCardCreate() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['job-cards', jobCardIdentifier] });
       await queryClient.invalidateQueries({ queryKey: ['job-card-edit-bays'] });
+      await queryClient.invalidateQueries({ queryKey: ['job-card-edit-mechanics'] });
+      await queryClient.invalidateQueries({ queryKey: ['mechanics-dropdown'] });
       setAssignModalOpen(false);
       setSelectedAssignUser('');
       setSelectedAssignBay('');
@@ -646,6 +649,18 @@ export default function JobCardCreate() {
   const handleAssignMechanicBay = () => {
     if (!selectedAssignUser) {
       toastInfo('Please select a mechanic');
+      return;
+    }
+
+    const selectedMechanicObj = mechanics.find((m) => String(m.id) === String(selectedAssignUser));
+    const isAlreadyAssignedToThisJob = activeAssignmentDetails.some(
+      (assignment) => String(assignment.assignedUserId || assignment.assignedUser?.id) === String(selectedAssignUser)
+    );
+    const selectedMeta = getMechanicWorkloadMeta(selectedMechanicObj, { allowCurrent: isAlreadyAssignedToThisJob });
+    if (selectedMeta.isFull) {
+      toastError(
+        `${selectedMechanicObj?.fullName || assigneeLabel} has reached the maximum limit of ${selectedMeta.maxLimit} active vehicles (${selectedMeta.activeCount}/${selectedMeta.maxLimit}).`
+      );
       return;
     }
 
@@ -1692,25 +1707,30 @@ export default function JobCardCreate() {
                     </MenuItem>
                   )}
                   {mechanics.map((mechanic) => {
-                    const isBusy = mechanic.activeJobCount > 0;
-                    const statusText = mechanic.availabilityLabel || (isBusy ? `Busy (${mechanic.activeJobCount} job${mechanic.activeJobCount > 1 ? 's' : ''})` : 'Available');
+                    const isAlreadyAssignedToThisJob = activeAssignmentDetails.some(
+                      (assignment) => String(assignment.assignedUserId || assignment.assignedUser?.id) === String(mechanic.id)
+                    );
+                    const meta = getMechanicWorkloadMeta(mechanic, { allowCurrent: isAlreadyAssignedToThisJob });
                     return (
-                      <MenuItem key={mechanic.id} value={mechanic.id}>
+                      <MenuItem key={mechanic.id} value={mechanic.id} disabled={meta.isFull}>
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 2 }}>
-                          <Typography sx={{ fontSize: '0.875rem', fontWeight: 500 }}>
-                            {mechanic.fullName}{mechanic.employeeCode ? ` - ${mechanic.employeeCode}` : ''}
-                          </Typography>
+                          <Box>
+                            <Typography sx={{ fontSize: '0.875rem', fontWeight: 500, lineHeight: 1.25 }}>
+                              {mechanic.fullName}{mechanic.employeeCode ? ` - ${mechanic.employeeCode}` : ''}
+                            </Typography>
+                            <Typography sx={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 500 }}>
+                              {meta.periodSummary}
+                            </Typography>
+                          </Box>
                           <Chip
                             size="small"
-                            label={statusText}
+                            label={meta.statusText}
                             sx={{
                               height: 20,
                               fontSize: '0.68rem',
                               fontWeight: 700,
-                              bgcolor: isBusy ? '#FEF3C7' : '#DCFCE7',
-                              color: isBusy ? '#B45309' : '#15803D',
                               border: '1px solid',
-                              borderColor: isBusy ? '#FCD34D' : '#86EFAC',
+                              ...meta.chipColors,
                             }}
                           />
                         </Box>

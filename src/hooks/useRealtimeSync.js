@@ -25,6 +25,8 @@ const JOB_CARD_INVALIDATION_KEYS = [
   ['assign-mechanic-queue'],
   ['assignment-bays'],
   ['approvals'],
+  ['mechanics-dropdown'],
+  ['job-card-edit-mechanics'],
 ];
 
 const GATE_ENTRY_INVALIDATION_KEYS = [

@@ -15,6 +15,7 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { toastSuccess, toastError } from '../../notifications/toast';
 import { postponeJobCardServiceApi, resumeJobCardServiceApi } from '../../api/jobCardApi';
 import { getMechanicsDropdownApi } from '../../api/userApi';
+import { getMechanicWorkloadMeta } from '../../utils/mechanicWorkload';
 import { adminBayApi } from '../../api/adminBayApi';
 import useAuthStore from '../../store/useAuthStore';
 import CustomerWhatsAppChatModal from '../../components/chat/CustomerWhatsAppChatModal';
@@ -96,7 +97,7 @@ export default function JobCardDetailPage() {
     queryKey: ['mechanics-dropdown', role, locationId, resumeQueueCategory],
     queryFn: () => getMechanicsDropdownApi({ locationId, category: resumeQueueCategory }),
     enabled: !!resumeModal.isOpen,
-    staleTime: 60000
+    staleTime: 0
   });
 
   const { data: baysResponse, isLoading: isBaysLoading } = useQuery({
@@ -119,6 +120,8 @@ export default function JobCardDetailPage() {
       setPostponeModal({ isOpen: false, item: null });
       setPostponeReason('');
       queryClient.invalidateQueries({ queryKey: ['jobCard', jobCardIdentifier] });
+      queryClient.invalidateQueries({ queryKey: ['mechanics-dropdown'] });
+      queryClient.invalidateQueries({ queryKey: ['job-card-edit-mechanics'] });
     },
     onError: (error) => toastError(error?.response?.data?.message || error?.message || 'Failed to postpone service')
   });
@@ -131,6 +134,8 @@ export default function JobCardDetailPage() {
       setSelectedMechanic('');
       setSelectedBay('');
       queryClient.invalidateQueries({ queryKey: ['jobCard', jobCardIdentifier] });
+      queryClient.invalidateQueries({ queryKey: ['mechanics-dropdown'] });
+      queryClient.invalidateQueries({ queryKey: ['job-card-edit-mechanics'] });
     },
     onError: (error) => toastError(error?.response?.data?.message || error?.message || 'Failed to resume service')
   });
@@ -2029,6 +2034,15 @@ export default function JobCardDetailPage() {
             toastError("Please select a mechanic and a bay");
             return;
           }
+          const selectedMechanicObj = mechanics.find((m) => String(m.id) === String(selectedMechanic));
+          const isSameAssigned = String(resumeModal.item?.assignedUserId || resumeModal.item?.assignedUser?.id || '') === String(selectedMechanic);
+          const selectedMeta = getMechanicWorkloadMeta(selectedMechanicObj, { allowCurrent: isSameAssigned });
+          if (selectedMeta.isFull) {
+            toastError(
+              `${selectedMechanicObj?.fullName || 'Selected mechanic'} has reached the maximum limit of ${selectedMeta.maxLimit} active vehicles (${selectedMeta.activeCount}/${selectedMeta.maxLimit}).`
+            );
+            return;
+          }
           resumeMutation.mutate({
             serviceId: resumeModal.item?.jobCardServiceId || resumeModal.item?.serviceId,
             payload: { bayId: Number(selectedBay), mechanicId: Number(selectedMechanic) }
@@ -2059,23 +2073,26 @@ export default function JobCardDetailPage() {
               {isMechanicsLoading && <MenuItem disabled value="">Loading mechanics...</MenuItem>}
               {!isMechanicsLoading && mechanics.length === 0 && <MenuItem disabled value="">No active mechanics found</MenuItem>}
               {mechanics.map((mechanic) => {
-                const isBusy = mechanic.activeJobCount > 0;
-                const statusText = mechanic.availabilityLabel || (isBusy ? `Busy (${mechanic.activeJobCount} job${mechanic.activeJobCount > 1 ? 's' : ''})` : 'Available');
+                const isSameAssigned = String(resumeModal.item?.assignedUserId || resumeModal.item?.assignedUser?.id || '') === String(mechanic.id);
+                const meta = getMechanicWorkloadMeta(mechanic, { allowCurrent: isSameAssigned });
                 return (
-                  <MenuItem key={mechanic.id} value={mechanic.id}>
+                  <MenuItem key={mechanic.id} value={mechanic.id} disabled={meta.isFull}>
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 2 }}>
-                      <Typography sx={{ fontSize: '0.875rem', fontWeight: 500 }}>
-                        {mechanic.fullName}{mechanic.employeeCode ? ` - ${mechanic.employeeCode}` : ''}
-                      </Typography>
+                      <Box>
+                        <Typography sx={{ fontSize: '0.875rem', fontWeight: 500, lineHeight: 1.25 }}>
+                          {mechanic.fullName}{mechanic.employeeCode ? ` - ${mechanic.employeeCode}` : ''}
+                        </Typography>
+                        <Typography sx={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 500 }}>
+                          {meta.periodSummary}
+                        </Typography>
+                      </Box>
                       <Chip
                         size="small"
-                        label={statusText}
+                        label={meta.statusText}
                         sx={{
                           height: 20, fontSize: '0.68rem', fontWeight: 700,
-                          bgcolor: isBusy ? '#FEF3C7' : '#DCFCE7',
-                          color: isBusy ? '#B45309' : '#15803D',
                           border: '1px solid',
-                          borderColor: isBusy ? '#FCD34D' : '#86EFAC'
+                          ...meta.chipColors,
                         }}
                       />
                     </Box>

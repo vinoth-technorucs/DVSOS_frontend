@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { Box, Card, Typography, Grid } from '@mui/material';
 import { 
   User, Mail, Phone, MapPin, Shield, ToggleRight, ToggleLeft, 
-  Calendar, Clock, CalendarDays, CreditCard, PhoneCall, Monitor 
+  Calendar, Clock, CalendarDays, CreditCard, PhoneCall, Monitor, Wrench 
 } from 'lucide-react';
 import BackButton from '../../components/common/BackButton';
 import Loader from '../../components/common/Loader';
@@ -195,6 +195,96 @@ export default function UserView() {
           </Grid>
         </Grid>
       </Card>
+
+      {user?.vehicleWorkload && (
+        <Card
+          sx={{
+            mt: 3,
+            p: { xs: 3, md: 4 },
+            borderRadius: 0,
+            boxShadow: '0 4px 16px rgba(37, 99, 235, 0.05)',
+            border: '1px solid #dce6f5',
+            bgcolor: '#FFFFFF',
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 3 }}>
+            <Wrench size={22} color="#2563eb" />
+            <Typography variant="subtitle1" fontWeight={700} color="#2563eb">
+              Vehicle Work Summary
+            </Typography>
+          </Box>
+          <Grid container spacing={2.5}>
+            <Grid item xs={12} sm={4}>
+              <Box
+                sx={{
+                  p: 2.5,
+                  borderRadius: 2,
+                  border: '1px solid',
+                  borderColor: user.vehicleWorkload.isAtCapacity ? '#FCA5A5' : '#BFDBFE',
+                  bgcolor: user.vehicleWorkload.isAtCapacity ? '#FEF2F2' : '#EFF6FF',
+                }}
+              >
+                <Typography variant="caption" sx={{ fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
+                  Current Active Vehicles
+                </Typography>
+                <Typography
+                  variant="h4"
+                  sx={{
+                    fontWeight: 800,
+                    mt: 0.5,
+                    color: user.vehicleWorkload.isAtCapacity ? '#B91C1C' : '#1D4ED8',
+                  }}
+                >
+                  {user.vehicleWorkload.activeJobCount} / {user.vehicleWorkload.maxVehicleLimit}
+                </Typography>
+                <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 500 }}>
+                  {user.vehicleWorkload.availabilityLabel}
+                </Typography>
+              </Box>
+            </Grid>
+            <Grid item xs={12} sm={4}>
+              <Box
+                sx={{
+                  p: 2.5,
+                  borderRadius: 2,
+                  border: '1px solid #A7F3D0',
+                  bgcolor: '#ECFDF5',
+                }}
+              >
+                <Typography variant="caption" sx={{ fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
+                  This Month Total Vehicles
+                </Typography>
+                <Typography variant="h4" sx={{ fontWeight: 800, mt: 0.5, color: '#047857' }}>
+                  {user.vehicleWorkload.monthlyVehicleCount ?? 0}
+                </Typography>
+                <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 500 }}>
+                  Assigned in current month
+                </Typography>
+              </Box>
+            </Grid>
+            <Grid item xs={12} sm={4}>
+              <Box
+                sx={{
+                  p: 2.5,
+                  borderRadius: 2,
+                  border: '1px solid #DDD6FE',
+                  bgcolor: '#F5F3FF',
+                }}
+              >
+                <Typography variant="caption" sx={{ fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
+                  This Year Total Vehicles
+                </Typography>
+                <Typography variant="h4" sx={{ fontWeight: 800, mt: 0.5, color: '#6D28D9' }}>
+                  {user.vehicleWorkload.yearlyVehicleCount ?? 0}
+                </Typography>
+                <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 500 }}>
+                  Assigned in {new Date().getFullYear()}
+                </Typography>
+              </Box>
+            </Grid>
+          </Grid>
+        </Card>
+      )}
     </Box>
   );
 }
