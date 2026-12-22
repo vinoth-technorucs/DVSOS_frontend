@@ -54,6 +54,45 @@ export const isCashierRole = (role, user) => {
   );
 };
 
+export const canManageApprovals = (role, user, modules = []) => {
+  if (isAdminRole(role, user) || isManagingDirectorRole(role, user)) return true;
+
+  const normalizedTokens = [
+    role,
+    user?.role?.slug,
+    user?.role?.name
+  ].map((value) => String(value || '').trim().toLowerCase().replace(/[-\s]+/g, '_'));
+
+  const allowedRoleTokens = new Set([
+    'admin',
+    'super_admin',
+    'manager',
+    'managing_director',
+    'md',
+    'floor_supervisor',
+    'body_shop_supervisor',
+    'bodyshop_supervisor',
+    'mechanical_supervisor',
+    'supervisor',
+    'crm_team',
+    'advisor',
+    'service_advisor'
+  ]);
+
+  if (normalizedTokens.some((token) => allowedRoleTokens.has(token))) return true;
+
+  return hasReadableModule(modules, [
+    'admin',
+    'manager',
+    'managing-director',
+    'floor-supervisor',
+    'floor_supervisor',
+    'body-shop-supervisor',
+    'body_shop_supervisor',
+    'crm-team'
+  ]);
+};
+
 export const flattenMenuModules = (modules = []) => {
   const flat = [];
 

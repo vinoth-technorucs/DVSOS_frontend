@@ -11,6 +11,7 @@ import PageHeader from '../../components/shared/PageHeader';
 import Modal from '../../components/common/Modal';
 import { formatDateTime, formatCurrency } from '../../utils/formatters';
 import { extractAuthoritativeBillingSummary, isAdminRole } from '../../utils/billingCalculations';
+import { canManageApprovals } from '../../utils/authAccess';
 import CustomerCategoryBadge from '../../components/common/CustomerCategoryBadge';
 import { ROUTES } from '../../config/routes';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
@@ -85,7 +86,8 @@ export default function JobCardDetailPage() {
     };
   }, [jobCard?.id]);
 
-  const { user, role } = useAuthStore();
+  const { user, role, menus } = useAuthStore();
+  const canRespondApprovals = canManageApprovals(role, user, menus);
   const locationId = user?.locationId || user?.location_id || user?.branchId || '';
   const queryClient = useQueryClient();
 
@@ -1401,7 +1403,7 @@ export default function JobCardDetailPage() {
                   {jobCard.approvals.filter((a) => a.approvalType === 'ADDITIONAL_WORK' && (a.mechanicExplanation || a.voiceNoteUrl || (a.services && a.services.length > 0))).map((approval, idx) => {
                     const approvalStatus = approval.statusCode || approval.customerResponse || approval.status || 'PENDING';
                     const normalizedApprovalCode = String(approval.statusCode || approval.status || 'PENDING').toUpperCase();
-                    const canAdminRespond = isAdmin && !isJobDelivered && !approval.respondedAt && normalizedApprovalCode === 'PENDING';
+                    const canAdminRespond = canRespondApprovals && !isJobDelivered && !approval.respondedAt && normalizedApprovalCode === 'PENDING';
                     const approvalServices = (approval.services && approval.services.length > 0)
                       ? approval.services
                       : (jobCard.services || []).filter((s) => s.isAdditional && (s.jobCardApprovalId === approval.id || s.approvalId === approval.id || s.approval_id === approval.id));

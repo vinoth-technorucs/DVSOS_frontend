@@ -265,6 +265,11 @@ export default function ServiceItems() {
       render: (row) => <Typography variant="body2" fontWeight={600}>{row.name}</Typography>
     },
     {
+      header: 'Model',
+      accessor: 'model',
+      render: (row) => <Typography variant="body2" color={row.model ? 'text.primary' : 'text.secondary'}>{row.model || '-'}</Typography>
+    },
+    {
       header: 'Category Group',
       accessor: 'category',
       render: (row) => row.category?.name || '-'

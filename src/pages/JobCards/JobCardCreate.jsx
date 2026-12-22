@@ -29,7 +29,7 @@ import { getMechanicsDropdownApi } from '../../api/userApi';
 import { getMechanicWorkloadMeta } from '../../utils/mechanicWorkload';
 import MechanicAutocomplete from '../../components/common/MechanicAutocomplete';
 import { adminBayApi } from '../../api/adminBayApi';
-import { getDepartmentFromModules, hasReadableModule, isManagingDirectorRole } from '../../utils/authAccess';
+import { canManageApprovals, getDepartmentFromModules, hasReadableModule, isManagingDirectorRole } from '../../utils/authAccess';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Loader from '../../components/common/Loader';
 import CustomerWhatsAppChatModal from '../../components/chat/CustomerWhatsAppChatModal';
@@ -79,6 +79,7 @@ export default function JobCardCreate() {
 
   const { menus, user, role } = useAuthStore();
   const isAdmin = isAdminRole(role, user);
+  const canRespondApprovals = canManageApprovals(role, user, menus);
   const [pricingPreview, setPricingPreview] = useState(null);
   const { canUpdate } = usePermissions();
   const canUpdateJobCards = canUpdate('/job-cards');
@@ -116,6 +117,7 @@ export default function JobCardCreate() {
         id: item.id,
         serviceItemId: item.id,
         name: item.name,
+        model: item.model || null,
         price: Number(item.basePrice ?? item.defaultPrice ?? 0),
         defaultPrice: Number(item.basePrice ?? item.defaultPrice ?? 0),
         category: item.category?.name || 'Mechanical',
@@ -1538,7 +1540,7 @@ export default function JobCardCreate() {
                   </Grid>
                 )}
 
-                {isEditMode && isAdmin && !isFinalizedJobCard && pendingAdditionalApprovals.length > 0 && (
+                {isEditMode && canRespondApprovals && !isFinalizedJobCard && pendingAdditionalApprovals.length > 0 && (
                   <Box
                     sx={{
                       mb: 3,

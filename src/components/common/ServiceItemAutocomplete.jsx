@@ -52,8 +52,9 @@ export default function ServiceItemAutocomplete({
         if (!query) return opts;
         return opts.filter((opt) => {
           const name = String(opt?.name || opt?.serviceName || '').toLowerCase();
+          const model = String(opt?.model || '').toLowerCase();
           const category = String(opt?.category?.name || opt?.category || opt?.categoryName || '').toLowerCase();
-          return name.includes(query) || category.includes(query);
+          return name.includes(query) || model.includes(query) || category.includes(query);
         });
       }}
       noOptionsText={options.length === 0 ? 'No service items available' : 'No matching service items'}
@@ -80,6 +81,20 @@ export default function ServiceItemAutocomplete({
               <Typography variant="body2" fontWeight={700} noWrap sx={{ color: '#0F172A' }}>
                 {option?.name || option?.serviceName}
               </Typography>
+              {option?.model && (
+                <Chip
+                  label={option.model}
+                  size="small"
+                  sx={{
+                    height: 20,
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    bgcolor: '#EFF6FF',
+                    color: '#1D4ED8',
+                    flexShrink: 0,
+                  }}
+                />
+              )}
               <Chip
                 label={categoryLabel}
                 size="small"

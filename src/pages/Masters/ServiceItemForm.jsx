@@ -20,6 +20,7 @@ import { commonValidations } from '../../validations/commonSchema';
 const schema = z.object({
   categoryId: commonValidations.requiredNumber('Category Group'),
   name: commonValidations.alphaNumeric('Service Item Name'),
+  model: z.string().trim().max(100, 'Model cannot exceed 100 characters').optional().or(z.literal('')),
   description: commonValidations.optionalDescription,
   defaultPrice: z.coerce.number({ required_error: 'Base Price is required', invalid_type_error: 'Base Price is required' })
     .gt(0, 'Base Price must be greater than 0')
@@ -45,6 +46,7 @@ export default function ServiceItemForm() {
     defaultValues: {
       categoryId: '',
       name: '',
+      model: '',
       description: '',
       defaultPrice: '',
       estimatedMinutes: ''
@@ -77,6 +79,7 @@ export default function ServiceItemForm() {
             reset({
               categoryId: item.categoryId || '',
               name: item.name || '',
+              model: item.model || '',
               description: item.description || '',
               defaultPrice: item.defaultPrice || '',
               estimatedMinutes: item.estimatedMinutes || ''
@@ -101,6 +104,7 @@ export default function ServiceItemForm() {
       const payload = {
         categoryId: data.categoryId,
         name: data.name,
+        model: data.model ? data.model.trim() : null,
         description: data.description,
         defaultPrice: data.defaultPrice,
         estimatedMinutes: data.estimatedMinutes
@@ -140,7 +144,7 @@ export default function ServiceItemForm() {
           <form onSubmit={handleSubmit(onSubmit)} noValidate>
 
             <Grid container spacing={3} sx={{ mb: 3 }}>
-              <Grid item xs={12} md={6}>
+              <Grid item xs={12} md={4}>
                 <RHFSelect
                   name="categoryId"
                   label="Category Group"
@@ -149,12 +153,19 @@ export default function ServiceItemForm() {
                   required
                 />
               </Grid>
-              <Grid item xs={12} md={6}>
+              <Grid item xs={12} md={4}>
                 <RHFTextField
                   name="name"
                   label="Service Item Name"
                   placeholder="e.g. Wheel Alignment"
                   required
+                />
+              </Grid>
+              <Grid item xs={12} md={4}>
+                <RHFTextField
+                  name="model"
+                  label="Model"
+                  placeholder="e.g. Small Truck, Medium Truck, Big Truck"
                 />
               </Grid>
             </Grid>
