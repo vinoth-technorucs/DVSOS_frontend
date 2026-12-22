@@ -1035,6 +1035,19 @@ export default function JobCardDetailPage() {
                         </Grid>
                       </Grid>
 
+                      {jobCard.odometerKm !== null && jobCard.odometerKm !== undefined && (
+                        <Grid container spacing={1}>
+                          <Grid item xs={5}>
+                            <Typography variant="body2" color="text.secondary" fontWeight={500}>Kilometer:</Typography>
+                          </Grid>
+                          <Grid item xs={7}>
+                            <Typography variant="body2" fontWeight={600} sx={{ color: '#334155' }}>
+                              {Number(jobCard.odometerKm).toLocaleString('en-IN')} km
+                            </Typography>
+                          </Grid>
+                        </Grid>
+                      )}
+
                       <Grid container spacing={1}>
                         <Grid item xs={5}>
                           <Typography variant="body2" color="text.secondary" fontWeight={500}>Mechanic:</Typography>

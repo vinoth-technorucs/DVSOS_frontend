@@ -49,6 +49,8 @@ export const ROUTES = {
 
   GATE_ENTRY: '/gate-entry',
 
+  CRM_DASHBOARD: '/crm-dashboard',
+  ADVISOR_CREATE_JOB_CARD: '/job-cards/create-from-gate-entry/:gateEntryId',
   CRM_CREATE_JOB_CARD: '/job-cards/create',
   CRM_PENDING_JOB_CARDS: '/job-cards/pending',
   CRM_APPROVAL_FOLLOWUP: '/approval-followup',

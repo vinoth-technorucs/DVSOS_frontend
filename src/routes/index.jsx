@@ -45,6 +45,8 @@ import GateEntryPage from '../pages/GateEntry/GateEntryPage';
 import GateEntryDetails from '../pages/GateEntry/GateEntryDetails';
 import CreateJobCardPage from '../pages/JobCards/JobCardCreate';
 import PendingJobCardsPage from '../pages/JobCards/JobCardList';
+import AdvisorDashboardPage from '../pages/Advisor/AdvisorDashboard';
+import JobCardWizardPage from '../pages/Advisor/JobCardWizardPage';
 import FloorDashboardPage from '../pages/WorkQueue/MechanicalQueue';
 import MechanicalQueuePage from '../pages/WorkQueue/MechanicalQueue';
 import AssignMechanicPage from '../pages/WorkQueue/AssignMechanicList';
@@ -206,7 +208,7 @@ export const router = createBrowserRouter([
           {
             element: <ProtectedRoute enforcePath />,
             children: [
-              // job-cards/create is mapped in the COMMON routes below, so we remove the CRM duplicate
+              { path: 'crm-dashboard', element: <AdvisorDashboardPage /> },
               { path: 'job-cards/pending', element: <PendingJobCardsPage /> },
             ],
           },
@@ -273,6 +275,7 @@ export const router = createBrowserRouter([
               { path: 'vehicles/history/:slug', element: <ServiceHistoryPage /> },
               { path: 'vehicles/:slug/history', element: <Navigate to="../history/:slug" replace /> },
               { path: 'job-cards', element: <JobCardListPage /> },
+              { path: 'job-cards/create-from-gate-entry/:gateEntryId', element: <JobCardWizardPage /> },
               { path: 'job-cards/create', element: <CreateJobCardPage /> },
               { path: 'job-cards/edit/:slug', element: <CreateJobCardPage /> },
               { path: 'job-cards/view/:slug', element: <JobCardDetailPage title="Job Card Detail" /> },

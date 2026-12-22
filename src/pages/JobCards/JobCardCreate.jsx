@@ -81,10 +81,16 @@ export default function JobCardCreate() {
     manualFinalAmount: '',
   });
 
+  const customerIdForPricing = jobCard?.customerId || jobCard?.customer?.id || null;
+
   const { data: crmServiceItemsResponse } = useQuery({
-    queryKey: ['crm-service-items'],
-    queryFn: () => getCrmServiceItemsApi({ limit: 1000 }),
-    staleTime: 60000,
+    queryKey: ['crm-service-items', customerIdForPricing, jobCard?.id || null],
+    queryFn: () => getCrmServiceItemsApi({
+      limit: 1000,
+      ...(customerIdForPricing ? { customerId: customerIdForPricing } : {}),
+      ...(jobCard?.id ? { jobCardId: jobCard.id } : {}),
+    }),
+    staleTime: 0,
   });
 
   const { data: crmServiceCategoriesResponse } = useQuery({
@@ -783,7 +789,10 @@ export default function JobCardCreate() {
     || currentJcStatusCode === 'REJECTED'
   );
   const isBillingLocked = isFinalizedJobCard || !isAdmin || (isEditMode && !canUpdateJobCards);
-  const customerIdForPricing = jobCard?.customerId || jobCard?.customer?.id || null;
+  const selectedServicesFingerprint = selectedServices
+    .filter((s) => !isServiceRejectedOrCancelled(s))
+    .map((s) => `${s.jobCardServiceId || ''}:${s.serviceItemId || s.id}:${s.quantity || 1}`)
+    .join('|');
 
   useEffect(() => {
     if (!customerIdForPricing || isFinalizedJobCard) return;
@@ -843,7 +852,7 @@ export default function JobCardCreate() {
     return () => {
       cancelled = true;
     };
-  }, [customerIdForPricing, isFinalizedJobCard, isAdmin, isEditMode, jobCard?.id, selectedServices.length]);
+  }, [customerIdForPricing, isFinalizedJobCard, isAdmin, isEditMode, jobCard?.id, selectedServicesFingerprint]);
 
   const billingTotals = computeBillingTotals({
     itemsSubtotal: subtotal,

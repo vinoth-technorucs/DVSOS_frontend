@@ -53,7 +53,14 @@ export const ENDPOINTS = {
     POSTPONE: (id, serviceId) => `/job-cards/${id}/services/${serviceId}/postpone`,
     RESUME: (id, serviceId) => `/job-cards/${id}/services/${serviceId}/resume`,
     SKIP_DEPARTMENT: (id, department) => `/job-cards/${id}/departments/${department}/skip`,
-    PENDING: '/job-cards/list?status=PENDING',
+  },
+
+  ADVISOR: {
+    QUEUE: '/mobile/job-cards/queue',
+    QUEUE_DETAIL: (id) => `/mobile/job-cards/queue/${id}`,
+    CREATE_FROM_GATE_ENTRY: '/mobile/job-cards/create-from-gate-entry',
+    LOOKUP_VEHICLE: '/mobile/job-cards/lookup-vehicle',
+    CRM_BRANDS: '/crm/brands/list',
   },
 
   // Customer WhatsApp Chat
