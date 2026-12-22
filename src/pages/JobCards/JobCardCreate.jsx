@@ -1,6 +1,6 @@
 import { useForm, FormProvider } from 'react-hook-form';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
-import { Box, Grid, Typography, Divider, Card, CardContent, IconButton, Chip, TextField, MenuItem, FormControl, InputLabel, Select, Tooltip, Badge } from '@mui/material';
+import { Box, Grid, Typography, Divider, Card, CardContent, IconButton, Chip, TextField, MenuItem, FormControl, InputLabel, Select, Tooltip, Badge, Checkbox } from '@mui/material';
 import { Save, Search, MessageCircle, ArrowLeft, X, Plus, UserPlus, PlusCircle, Car, MessageSquare } from 'lucide-react';
 import Button from '../../components/common/Button';
 import BackButton from '../../components/common/BackButton';
@@ -27,7 +27,7 @@ import { getMechanicsDropdownApi } from '../../api/userApi';
 import { getMechanicWorkloadMeta } from '../../utils/mechanicWorkload';
 import MechanicAutocomplete from '../../components/common/MechanicAutocomplete';
 import { adminBayApi } from '../../api/adminBayApi';
-import { getDepartmentFromModules, hasReadableModule } from '../../utils/authAccess';
+import { getDepartmentFromModules, hasReadableModule, isManagingDirectorRole } from '../../utils/authAccess';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Loader from '../../components/common/Loader';
 import CustomerWhatsAppChatModal from '../../components/chat/CustomerWhatsAppChatModal';
@@ -61,6 +61,8 @@ export default function JobCardCreate() {
   const [customService, setCustomService] = useState({ name: '', price: '' });
   const [serviceStatusOptions, setServiceStatusOptions] = useState([]);
   const [serviceStatusValues, setServiceStatusValues] = useState({});
+  const [selectedBulkServiceIds, setSelectedBulkServiceIds] = useState([]);
+  const [bulkStatusId, setBulkStatusId] = useState('');
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [selectedAssignUser, setSelectedAssignUser] = useState('');
   const [selectedAssignBay, setSelectedAssignBay] = useState('');
@@ -562,6 +564,61 @@ export default function JobCardCreate() {
       && arePreviousDepartmentsCompleted(serviceDepartment);
   };
 
+  const canBulkUpdateServiceStatus = useMemo(() => {
+    if (isAdminRole(role, user) || isManagingDirectorRole(role, user)) return true;
+
+    const normalizedTokens = [
+      role,
+      user?.role?.slug,
+      user?.role?.name,
+    ].map((value) => String(value || '').trim().toLowerCase().replace(/[-\s]+/g, '_'));
+
+    const allowedRoleTokens = new Set([
+      'admin',
+      'super_admin',
+      'manager',
+      'managing_director',
+      'md',
+      'floor_supervisor',
+      'body_shop_supervisor',
+      'bodyshop_supervisor',
+      'mechanical_supervisor',
+      'supervisor',
+    ]);
+
+    if (normalizedTokens.some((token) => allowedRoleTokens.has(token))) return true;
+
+    return hasReadableModule(menus, [
+      'admin',
+      'manager',
+      'managing-director',
+      'floor-supervisor',
+      'floor_supervisor',
+      'body-shop-supervisor',
+      'body_shop_supervisor',
+    ]);
+  }, [role, user, menus]);
+
+  const editableServices = useMemo(() => {
+    return selectedServices.filter((service) => Boolean(service?.jobCardServiceId) && canEditServiceStatus(service));
+  }, [selectedServices, serviceStatusOptions, serviceStatusValues, menus, moduleDepartment]);
+
+  const editableServiceIds = useMemo(
+    () => editableServices.map((service) => service.jobCardServiceId),
+    [editableServices]
+  );
+
+  const selectedEditableIds = useMemo(
+    () => selectedBulkServiceIds.filter((id) => editableServiceIds.includes(id)),
+    [selectedBulkServiceIds, editableServiceIds]
+  );
+
+  const allEditableSelected = editableServiceIds.length > 0 && selectedEditableIds.length === editableServiceIds.length;
+  const someEditableSelected = selectedEditableIds.length > 0 && !allEditableSelected;
+  const serviceGridColumns = canBulkUpdateServiceStatus
+    ? '44px 1.8fr 1.3fr 1.8fr 0.7fr 0.8fr 1.2fr'
+    : '1.8fr 1.3fr 1.8fr 0.7fr 0.8fr 1.2fr';
+
   const getAssignmentDepartment = (assignment) => {
     const category = assignment?.jobCardService?.serviceItem?.category || assignment?.service?.category;
     const normalized = normalizeDepartment(category?.slug || category?.name);
@@ -847,7 +904,7 @@ export default function JobCardCreate() {
           }
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       cancelled = true;
@@ -983,45 +1040,115 @@ export default function JobCardCreate() {
     }
   };
 
-  const handleServiceStatusChange = (service, statusId) => {
-    const jobCardServiceId = service.jobCardServiceId;
-    const selectedStatus = serviceStatusOptions.find(s => String(s.value) === String(statusId));
-    const statusCode = selectedStatus?.code?.toUpperCase() || '';
+  const getServiceStatusValidationError = (service, statusId) => {
+    if (!service?.jobCardServiceId) return 'Service item is missing an ID';
+    if (!canEditServiceStatus(service)) return 'Service status cannot be edited';
 
-    // Water wash cannot be postponed as there is no subsequent service stage
+    const selectedStatus = serviceStatusOptions.find((s) => String(s.value) === String(statusId));
+    if (!selectedStatus) return 'Selected status is invalid';
+
+    const statusCode = String(selectedStatus.code || '').toUpperCase();
+
     if (statusCode === 'POSTPONED' && getServiceDepartment(service) === 'water-wash') {
-      toastError('Water wash service cannot be postponed as there is no subsequent service stage');
-      return;
+      return 'Water wash service cannot be postponed as there is no subsequent service stage';
     }
 
     const progressingStatuses = ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED'];
-    const isProgressingStatus = progressingStatuses.some(status => statusCode.includes(status));
+    const isProgressingStatus = progressingStatuses.some((status) => statusCode.includes(status));
 
-    // Without customer approval, additional work cannot be started or progressed, but CAN be rejected
     const isUnapprovedAdditional = Boolean(service?.isAdditional) &&
       String(service?.approvalStatusCode || service?.approvalStatus?.statusCode || '').toUpperCase() !== 'APPROVED';
 
     if (isUnapprovedAdditional && isProgressingStatus) {
-      toastError('Additional work must be customer approved before it can be started');
-      return;
+      return 'Additional work must be customer approved before it can be started';
     }
 
     if (isProgressingStatus) {
       const serviceDept = getServiceDepartment(service);
       if (serviceDept !== 'water-wash') {
-        const hasAnyAssignment = assignmentDetails.some(a => getAssignmentDepartment(a) === serviceDept);
+        const hasAnyAssignment = assignmentDetails.some((a) => getAssignmentDepartment(a) === serviceDept);
 
         if (!hasAnyAssignment) {
-          toastError(`Please assign a mechanic and bay for ${serviceDept || 'this department'} services first.`);
-          return;
+          return `Please assign a mechanic and bay for ${serviceDept || 'this department'} services first.`;
         }
       }
     }
 
+    return null;
+  };
+
+  const handleServiceStatusChange = (service, statusId) => {
+    const validationError = getServiceStatusValidationError(service, statusId);
+    if (validationError) {
+      toastError(validationError);
+      return;
+    }
+
     setServiceStatusValues((current) => ({
       ...current,
-      [jobCardServiceId]: statusId
+      [service.jobCardServiceId]: statusId
     }));
+  };
+
+  const handleToggleSelectAllServices = (checked) => {
+    setSelectedBulkServiceIds(checked ? editableServiceIds : []);
+  };
+
+  const handleToggleSelectService = (jobCardServiceId) => {
+    setSelectedBulkServiceIds((current) => (
+      current.includes(jobCardServiceId)
+        ? current.filter((id) => id !== jobCardServiceId)
+        : [...current, jobCardServiceId]
+    ));
+  };
+
+  const handleApplyBulkStatus = () => {
+    if (!bulkStatusId || selectedEditableIds.length === 0) return;
+
+    const selectedStatus = serviceStatusOptions.find((status) => String(status.value) === String(bulkStatusId));
+    const statusLabel = selectedStatus?.label || 'selected status';
+    const servicesById = new Map(
+      selectedServices
+        .filter((service) => service?.jobCardServiceId)
+        .map((service) => [service.jobCardServiceId, service])
+    );
+
+    const updates = {};
+    let updatedCount = 0;
+    let skippedCount = 0;
+    let firstSkipReason = '';
+
+    selectedEditableIds.forEach((serviceId) => {
+      const service = servicesById.get(serviceId);
+      const validationError = getServiceStatusValidationError(service, bulkStatusId);
+      if (validationError) {
+        skippedCount += 1;
+        if (!firstSkipReason) firstSkipReason = validationError;
+        return;
+      }
+
+      updates[serviceId] = bulkStatusId;
+      updatedCount += 1;
+    });
+
+    if (updatedCount === 0) {
+      toastError(`No selected services could be updated to ${statusLabel}. ${firstSkipReason}`);
+      return;
+    }
+
+    setServiceStatusValues((current) => ({
+      ...current,
+      ...updates
+    }));
+    setSelectedBulkServiceIds([]);
+    setBulkStatusId('');
+
+    if (skippedCount > 0) {
+      toastInfo(`Updated ${updatedCount} service${updatedCount === 1 ? '' : 's'} to ${statusLabel}; skipped ${skippedCount} (${firstSkipReason})`);
+      return;
+    }
+
+    toastSuccess(`Updated ${updatedCount} service${updatedCount === 1 ? '' : 's'} to ${statusLabel}. Click "Update Job Card" to save.`);
   };
 
   const getInitials = (name) => {
@@ -1376,215 +1503,310 @@ export default function JobCardCreate() {
                 </Typography>
 
                 {isEditMode ? (
-                  <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, overflow: 'hidden' }}>
-                    <Box sx={{ overflowX: 'auto' }}>
-                      <Box sx={{ minWidth: 860 }}>
-                        <Box
-                          sx={{
-                            display: 'grid',
-                            gridTemplateColumns: '1.8fr 1.3fr 1.8fr 0.7fr 0.8fr 1.2fr',
-                            gap: 2,
-                            px: 2,
-                            py: 1.5,
-                            bgcolor: '#F1F5F9'
-                          }}
-                        >
-                          <Typography variant="caption" fontWeight={800} color="text.secondary">SERVICE NAME</Typography>
-                          <Typography variant="caption" fontWeight={800} color="text.secondary">ASSIGNED USER</Typography>
-                          <Typography variant="caption" fontWeight={800} color="text.secondary">START & END TIME</Typography>
-                          <Typography variant="caption" fontWeight={800} color="text.secondary">ESTIMATE</Typography>
-                          <Typography variant="caption" fontWeight={800} color="text.secondary">PRICE</Typography>
-                          <Typography variant="caption" fontWeight={800} color="text.secondary">STATUS</Typography>
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    {canBulkUpdateServiceStatus && selectedServices.length > 0 && (
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: 1.5,
+                          px: 2,
+                          py: 1.25,
+                          borderRadius: 2,
+                          border: '1px solid',
+                          borderColor: selectedEditableIds.length > 0 ? 'primary.light' : 'divider',
+                          bgcolor: selectedEditableIds.length > 0 ? '#EFF6FF' : '#F8FAFC'
+                        }}
+                      >
+                        <Typography variant="body2" fontWeight={600} sx={{ color: selectedEditableIds.length > 0 ? '#1E40AF' : 'text.secondary' }}>
+                          {editableServiceIds.length === 0
+                            ? 'No editable services available for bulk update'
+                            : `${selectedEditableIds.length} of ${editableServiceIds.length} selected`}
+                        </Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.25 }}>
+                          <TextField
+                            select
+                            size="small"
+                            label="Bulk Status"
+                            value={bulkStatusId}
+                            onChange={(event) => setBulkStatusId(event.target.value)}
+                            disabled={selectedEditableIds.length === 0 || serviceStatusOptions.length === 0}
+                            sx={{ minWidth: 180, '& .MuiInputBase-root': { bgcolor: '#FFFFFF' } }}
+                          >
+                            <MenuItem value="" disabled>Select status</MenuItem>
+                            {serviceStatusOptions.map((status) => (
+                              <MenuItem key={status.value} value={status.value}>{status.label}</MenuItem>
+                            ))}
+                          </TextField>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            onClick={handleApplyBulkStatus}
+                            disabled={!bulkStatusId || selectedEditableIds.length === 0}
+                          >
+                            Apply
+                          </Button>
+                          {selectedEditableIds.length > 0 && (
+                            <Button
+                              type="button"
+                              variant="link"
+                              size="sm"
+                              onClick={() => setSelectedBulkServiceIds([])}
+                            >
+                              Clear
+                            </Button>
+                          )}
                         </Box>
+                      </Box>
+                    )}
 
-                        {selectedServices.length === 0 ? (
-                          <Box sx={{ p: 3, textAlign: 'center' }}>
-                            <Typography variant="body2" color="text.secondary">No services added for this job card.</Typography>
-                          </Box>
-                        ) : (
-                          <>
-                            {/* Regular Services */}
-                            {selectedServices.filter(s => !s.isAdditional).map((service) => {
-                              const assignment = getServiceAssignment(service);
-                              const assignedUser = assignment?.assignedUser;
-                              return (
-                                <Box
-                                  key={service.jobCardServiceId || service.serviceItemId || service.id}
-                                  sx={{
-                                    display: 'grid',
-                                    gridTemplateColumns: '1.8fr 1.3fr 1.8fr 0.7fr 0.8fr 1.2fr',
-                                    gap: 2,
-                                    alignItems: 'center',
-                                    px: 2,
-                                    py: 1.5,
-                                    borderTop: '1px solid',
-                                    borderColor: 'divider'
-                                  }}
-                                >
-                                  <Box>
-                                    <Typography variant="body2" fontWeight={700}>{service.name}</Typography>
-                                    <Typography variant="caption" color="text.secondary">{service.category}</Typography>
-                                  </Box>
-                                  <Box>
-                                    {/* Previously: {(getServiceDepartment(service) !== 'water-wash' && assignedUser) ? ( */}
-                                    {(assignedUser && (getServiceDepartment(service) !== 'water-wash' || assignment?.startedAt || assignment?.completedAt || ['IN_PROGRESS', 'COMPLETED'].includes(service.status?.statusCode || service.status))) ? (
-                                      <>
-                                        <Typography variant="body2" fontWeight={600} sx={{ color: 'text.primary' }}>
-                                          {assignedUser?.fullName || '-'}
-                                        </Typography>
-                                        {assignedUser?.employeeCode && (
-                                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                                            {assignedUser.employeeCode}
-                                          </Typography>
-                                        )}
-                                      </>
-                                    ) : (
-                                      <Typography variant="body2" color="text.secondary">-</Typography>
-                                    )}
-                                  </Box>
-                                  {(!assignment?.startedAt && !assignment?.completedAt) ? (
-                                    <Typography variant="body2" color="text.secondary">-</Typography>
-                                  ) : (
-                                    <Box sx={{ whiteSpace: 'nowrap' }}>
-                                      <Typography variant="body2" sx={{ fontSize: '0.8125rem' }}>
-                                        <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', fontWeight: 600, mr: 0.5 }}>Start:</Box>
-                                        {assignment?.startedAt ? formatDateTime(assignment.startedAt) : '-'}
-                                      </Typography>
-                                      <Typography variant="body2" sx={{ fontSize: '0.8125rem', mt: 0.25 }}>
-                                        <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', fontWeight: 600, mr: 0.5 }}>End:</Box>
-                                        {assignment?.completedAt ? formatDateTime(assignment.completedAt) : '-'}
-                                      </Typography>
-                                    </Box>
-                                  )}
-                                  <Typography variant="body2" color="text.secondary">
-                                    {service.estimateMinutes ? `${service.estimateMinutes} min` : '-'}
-                                  </Typography>
-                                  {renderServicePriceCell(service)}
-                                  <TextField
-                                    select
-                                    fullWidth
-                                    size="small"
-                                    value={serviceStatusValues[service.jobCardServiceId] || ''}
-                                    onChange={(event) => handleServiceStatusChange(service, event.target.value)}
-                                    disabled={!canEditServiceStatus(service)}
-                                  >
-                                    <MenuItem value="" disabled>Select status</MenuItem>
-                                    {/* Previously: {serviceStatusOptions.map((status) => ( */}
-                                    {getServiceStatusOptionsForService(service).map((status) => (
-                                      <MenuItem key={status.value} value={status.value}>{status.label}</MenuItem>
-                                    ))}
-                                  </TextField>
-                                </Box>
-                              );
-                            })}
-
-                            {/* Additional Work & Services Sub-section */}
-                            {selectedServices.some(s => s.isAdditional) && (
-                              <>
-                                <Box
-                                  sx={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 1,
-                                    px: 2,
-                                    py: 1.25,
-                                    bgcolor: '#f0fdf4',
-                                    borderTop: '1px solid #bbf7d0',
-                                    borderBottom: '1px solid #bbf7d0'
-                                  }}
-                                >
-                                  <PlusCircle size={15} color="#16a34a" />
-                                  <Typography variant="subtitle2" fontWeight={700} sx={{ color: '#15803d', fontSize: '0.8125rem' }}>
-                                    Additional Work & Services
-                                  </Typography>
-                                  <Chip
-                                    label={`${selectedServices.filter(s => s.isAdditional).length} Added`}
-                                    size="small"
-                                    sx={{ bgcolor: '#dcfce7', color: '#15803d', fontWeight: 700, fontSize: '0.7rem', height: 20 }}
-                                  />
-                                </Box>
-
-                                {selectedServices.filter(s => s.isAdditional).map((service) => {
-                                  const assignment = getServiceAssignment(service);
-                                  const assignedUser = assignment?.assignedUser;
-                                  return (
-                                    <Box
-                                      key={service.jobCardServiceId || service.serviceItemId || service.id}
-                                      sx={{
-                                        display: 'grid',
-                                        gridTemplateColumns: '1.8fr 1.3fr 1.8fr 0.7fr 0.8fr 1.2fr',
-                                        gap: 2,
-                                        alignItems: 'center',
-                                        px: 2,
-                                        py: 1.5,
-                                        borderTop: '1px solid',
-                                        borderColor: 'divider',
-                                        bgcolor: '#fafafa'
-                                      }}
-                                    >
-                                      <Box>
-                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                          <Typography variant="body2" fontWeight={700}>{service.name}</Typography>
-                                          <Chip label="Additional" size="small" sx={{ bgcolor: '#dcfce7', color: '#15803d', fontWeight: 700, fontSize: '0.65rem', height: 18, px: 0.5 }} />
-                                        </Box>
-                                        <Typography variant="caption" color="text.secondary">{service.category}</Typography>
-                                      </Box>
-                                      <Box>
-                                        {/* Previously: {(getServiceDepartment(service) !== 'water-wash' && assignedUser) ? ( */}
-                                        {(assignedUser && (getServiceDepartment(service) !== 'water-wash' || assignment?.startedAt || assignment?.completedAt || ['IN_PROGRESS', 'COMPLETED'].includes(service.status?.statusCode || service.status))) ? (
-                                          <>
-                                            <Typography variant="body2" fontWeight={600} sx={{ color: 'text.primary' }}>
-                                              {assignedUser?.fullName || '-'}
-                                            </Typography>
-                                            {assignedUser?.employeeCode && (
-                                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                                                {assignedUser.employeeCode}
-                                              </Typography>
-                                            )}
-                                          </>
-                                        ) : (
-                                          <Typography variant="body2" color="text.secondary">-</Typography>
-                                        )}
-                                      </Box>
-                                      {(!assignment?.startedAt && !assignment?.completedAt) ? (
-                                        <Typography variant="body2" color="text.secondary">-</Typography>
-                                      ) : (
-                                        <Box sx={{ whiteSpace: 'nowrap' }}>
-                                          <Typography variant="body2" sx={{ fontSize: '0.8125rem' }}>
-                                            <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', fontWeight: 600, mr: 0.5 }}>Start:</Box>
-                                            {assignment?.startedAt ? formatDateTime(assignment.startedAt) : '-'}
-                                          </Typography>
-                                          <Typography variant="body2" sx={{ fontSize: '0.8125rem', mt: 0.25 }}>
-                                            <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', fontWeight: 600, mr: 0.5 }}>End:</Box>
-                                            {assignment?.completedAt ? formatDateTime(assignment.completedAt) : '-'}
-                                          </Typography>
-                                        </Box>
-                                      )}
-                                      <Typography variant="body2" color="text.secondary">
-                                        {service.estimateMinutes ? `${service.estimateMinutes} min` : '-'}
-                                      </Typography>
-                                      {renderServicePriceCell(service)}
-                                      <TextField
-                                        select
-                                        fullWidth
-                                        size="small"
-                                        value={serviceStatusValues[service.jobCardServiceId] || ''}
-                                        onChange={(event) => handleServiceStatusChange(service, event.target.value)}
-                                        disabled={!canEditServiceStatus(service)}
-                                      >
-                                        <MenuItem value="" disabled>Select status</MenuItem>
-                                        {/* Previously: {serviceStatusOptions.map((status) => ( */}
-                                        {getServiceStatusOptionsForService(service).map((status) => (
-                                          <MenuItem key={status.value} value={status.value}>{status.label}</MenuItem>
-                                        ))}
-                                      </TextField>
-                                    </Box>
-                                  );
-                                })}
-                              </>
+                    <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, overflow: 'hidden' }}>
+                      <Box sx={{ overflowX: 'auto' }}>
+                        <Box sx={{ minWidth: canBulkUpdateServiceStatus ? 904 : 860 }}>
+                          <Box
+                            sx={{
+                              display: 'grid',
+                              gridTemplateColumns: serviceGridColumns,
+                              gap: 2,
+                              alignItems: 'center',
+                              px: 2,
+                              py: 1.5,
+                              bgcolor: '#F1F5F9'
+                            }}
+                          >
+                            {canBulkUpdateServiceStatus && (
+                              <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+                                <Checkbox
+                                  size="small"
+                                  checked={allEditableSelected}
+                                  indeterminate={someEditableSelected}
+                                  disabled={editableServiceIds.length === 0}
+                                  onChange={(event) => handleToggleSelectAllServices(event.target.checked)}
+                                  inputProps={{ 'aria-label': 'Select all editable services' }}
+                                  sx={{ p: 0.5 }}
+                                />
+                              </Box>
                             )}
-                          </>
-                        )}
+                            <Typography variant="caption" fontWeight={800} color="text.secondary">SERVICE NAME</Typography>
+                            <Typography variant="caption" fontWeight={800} color="text.secondary">ASSIGNED USER</Typography>
+                            <Typography variant="caption" fontWeight={800} color="text.secondary">START & END TIME</Typography>
+                            <Typography variant="caption" fontWeight={800} color="text.secondary">ESTIMATE</Typography>
+                            <Typography variant="caption" fontWeight={800} color="text.secondary">PRICE</Typography>
+                            <Typography variant="caption" fontWeight={800} color="text.secondary">STATUS</Typography>
+                          </Box>
+
+                          {selectedServices.length === 0 ? (
+                            <Box sx={{ p: 3, textAlign: 'center' }}>
+                              <Typography variant="body2" color="text.secondary">No services added for this job card.</Typography>
+                            </Box>
+                          ) : (
+                            <>
+                              {selectedServices.filter(s => !s.isAdditional).map((service) => {
+                                const assignment = getServiceAssignment(service);
+                                const assignedUser = assignment?.assignedUser;
+                                const isEditable = Boolean(service.jobCardServiceId) && canEditServiceStatus(service);
+                                return (
+                                  <Box
+                                    key={service.jobCardServiceId || service.serviceItemId || service.id}
+                                    sx={{
+                                      display: 'grid',
+                                      gridTemplateColumns: serviceGridColumns,
+                                      gap: 2,
+                                      alignItems: 'center',
+                                      px: 2,
+                                      py: 1.5,
+                                      borderTop: '1px solid',
+                                      borderColor: 'divider'
+                                    }}
+                                  >
+                                    {canBulkUpdateServiceStatus && (
+                                      <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+                                        <Checkbox
+                                          size="small"
+                                          checked={Boolean(service.jobCardServiceId) && selectedEditableIds.includes(service.jobCardServiceId)}
+                                          disabled={!isEditable}
+                                          onChange={() => handleToggleSelectService(service.jobCardServiceId)}
+                                          inputProps={{ 'aria-label': `Select ${service.name}` }}
+                                          sx={{ p: 0.5 }}
+                                        />
+                                      </Box>
+                                    )}
+                                    <Box>
+                                      <Typography variant="body2" fontWeight={700}>{service.name}</Typography>
+                                      <Typography variant="caption" color="text.secondary">{service.category}</Typography>
+                                    </Box>
+                                    <Box>
+                                      {(assignedUser && (getServiceDepartment(service) !== 'water-wash' || assignment?.startedAt || assignment?.completedAt || ['IN_PROGRESS', 'COMPLETED'].includes(service.status?.statusCode || service.status))) ? (
+                                        <>
+                                          <Typography variant="body2" fontWeight={600} sx={{ color: 'text.primary' }}>
+                                            {assignedUser?.fullName || '-'}
+                                          </Typography>
+                                          {assignedUser?.employeeCode && (
+                                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                                              {assignedUser.employeeCode}
+                                            </Typography>
+                                          )}
+                                        </>
+                                      ) : (
+                                        <Typography variant="body2" color="text.secondary">-</Typography>
+                                      )}
+                                    </Box>
+                                    {(!assignment?.startedAt && !assignment?.completedAt) ? (
+                                      <Typography variant="body2" color="text.secondary">-</Typography>
+                                    ) : (
+                                      <Box sx={{ whiteSpace: 'nowrap' }}>
+                                        <Typography variant="body2" sx={{ fontSize: '0.8125rem' }}>
+                                          <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', fontWeight: 600, mr: 0.5 }}>Start:</Box>
+                                          {assignment?.startedAt ? formatDateTime(assignment.startedAt) : '-'}
+                                        </Typography>
+                                        <Typography variant="body2" sx={{ fontSize: '0.8125rem', mt: 0.25 }}>
+                                          <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', fontWeight: 600, mr: 0.5 }}>End:</Box>
+                                          {assignment?.completedAt ? formatDateTime(assignment.completedAt) : '-'}
+                                        </Typography>
+                                      </Box>
+                                    )}
+                                    <Typography variant="body2" color="text.secondary">
+                                      {service.estimateMinutes ? `${service.estimateMinutes} min` : '-'}
+                                    </Typography>
+                                    {renderServicePriceCell(service)}
+                                    <TextField
+                                      select
+                                      fullWidth
+                                      size="small"
+                                      value={serviceStatusValues[service.jobCardServiceId] || ''}
+                                      onChange={(event) => handleServiceStatusChange(service, event.target.value)}
+                                      disabled={!canEditServiceStatus(service)}
+                                    >
+                                      <MenuItem value="" disabled>Select status</MenuItem>
+                                      {getServiceStatusOptionsForService(service).map((status) => (
+                                        <MenuItem key={status.value} value={status.value}>{status.label}</MenuItem>
+                                      ))}
+                                    </TextField>
+                                  </Box>
+                                );
+                              })}
+
+                              {selectedServices.some(s => s.isAdditional) && (
+                                <>
+                                  <Box
+                                    sx={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: 1,
+                                      px: 2,
+                                      py: 1.25,
+                                      bgcolor: '#f0fdf4',
+                                      borderTop: '1px solid #bbf7d0',
+                                      borderBottom: '1px solid #bbf7d0'
+                                    }}
+                                  >
+                                    <PlusCircle size={15} color="#16a34a" />
+                                    <Typography variant="subtitle2" fontWeight={700} sx={{ color: '#15803d', fontSize: '0.8125rem' }}>
+                                      Additional Work & Services
+                                    </Typography>
+                                    <Chip
+                                      label={`${selectedServices.filter(s => s.isAdditional).length} Added`}
+                                      size="small"
+                                      sx={{ bgcolor: '#dcfce7', color: '#15803d', fontWeight: 700, fontSize: '0.7rem', height: 20 }}
+                                    />
+                                  </Box>
+
+                                  {selectedServices.filter(s => s.isAdditional).map((service) => {
+                                    const assignment = getServiceAssignment(service);
+                                    const assignedUser = assignment?.assignedUser;
+                                    const isEditable = Boolean(service.jobCardServiceId) && canEditServiceStatus(service);
+                                    return (
+                                      <Box
+                                        key={service.jobCardServiceId || service.serviceItemId || service.id}
+                                        sx={{
+                                          display: 'grid',
+                                          gridTemplateColumns: serviceGridColumns,
+                                          gap: 2,
+                                          alignItems: 'center',
+                                          px: 2,
+                                          py: 1.5,
+                                          borderTop: '1px solid',
+                                          borderColor: 'divider',
+                                          bgcolor: '#fafafa'
+                                        }}
+                                      >
+                                        {canBulkUpdateServiceStatus && (
+                                          <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+                                            <Checkbox
+                                              size="small"
+                                              checked={Boolean(service.jobCardServiceId) && selectedEditableIds.includes(service.jobCardServiceId)}
+                                              disabled={!isEditable}
+                                              onChange={() => handleToggleSelectService(service.jobCardServiceId)}
+                                              inputProps={{ 'aria-label': `Select ${service.name}` }}
+                                              sx={{ p: 0.5 }}
+                                            />
+                                          </Box>
+                                        )}
+                                        <Box>
+                                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                            <Typography variant="body2" fontWeight={700}>{service.name}</Typography>
+                                            <Chip label="Additional" size="small" sx={{ bgcolor: '#dcfce7', color: '#15803d', fontWeight: 700, fontSize: '0.65rem', height: 18, px: 0.5 }} />
+                                          </Box>
+                                          <Typography variant="caption" color="text.secondary">{service.category}</Typography>
+                                        </Box>
+                                        <Box>
+                                          {(assignedUser && (getServiceDepartment(service) !== 'water-wash' || assignment?.startedAt || assignment?.completedAt || ['IN_PROGRESS', 'COMPLETED'].includes(service.status?.statusCode || service.status))) ? (
+                                            <>
+                                              <Typography variant="body2" fontWeight={600} sx={{ color: 'text.primary' }}>
+                                                {assignedUser?.fullName || '-'}
+                                              </Typography>
+                                              {assignedUser?.employeeCode && (
+                                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                                                  {assignedUser.employeeCode}
+                                                </Typography>
+                                              )}
+                                            </>
+                                          ) : (
+                                            <Typography variant="body2" color="text.secondary">-</Typography>
+                                          )}
+                                        </Box>
+                                        {(!assignment?.startedAt && !assignment?.completedAt) ? (
+                                          <Typography variant="body2" color="text.secondary">-</Typography>
+                                        ) : (
+                                          <Box sx={{ whiteSpace: 'nowrap' }}>
+                                            <Typography variant="body2" sx={{ fontSize: '0.8125rem' }}>
+                                              <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', fontWeight: 600, mr: 0.5 }}>Start:</Box>
+                                              {assignment?.startedAt ? formatDateTime(assignment.startedAt) : '-'}
+                                            </Typography>
+                                            <Typography variant="body2" sx={{ fontSize: '0.8125rem', mt: 0.25 }}>
+                                              <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', fontWeight: 600, mr: 0.5 }}>End:</Box>
+                                              {assignment?.completedAt ? formatDateTime(assignment.completedAt) : '-'}
+                                            </Typography>
+                                          </Box>
+                                        )}
+                                        <Typography variant="body2" color="text.secondary">
+                                          {service.estimateMinutes ? `${service.estimateMinutes} min` : '-'}
+                                        </Typography>
+                                        {renderServicePriceCell(service)}
+                                        <TextField
+                                          select
+                                          fullWidth
+                                          size="small"
+                                          value={serviceStatusValues[service.jobCardServiceId] || ''}
+                                          onChange={(event) => handleServiceStatusChange(service, event.target.value)}
+                                          disabled={!canEditServiceStatus(service)}
+                                        >
+                                          <MenuItem value="" disabled>Select status</MenuItem>
+                                          {getServiceStatusOptionsForService(service).map((status) => (
+                                            <MenuItem key={status.value} value={status.value}>{status.label}</MenuItem>
+                                          ))}
+                                        </TextField>
+                                      </Box>
+                                    );
+                                  })}
+                                </>
+                              )}
+                            </>
+                          )}
+                        </Box>
                       </Box>
                     </Box>
                   </Box>
