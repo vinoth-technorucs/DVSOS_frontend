@@ -22,6 +22,8 @@ import { useJobCard } from '../../queries/useDataQueries';
 import useAuthStore from '../../store/useAuthStore';
 import { usePermissions } from '../../hooks/usePermissions';
 import { getCrmServiceCategoriesApi, getCrmServiceItemsApi, getJobCardServiceStatusesApi, updateJobCardApi } from '../../api/jobCardApi';
+import { approveRequestApi, rejectRequestApi } from '../../api/approvalApi';
+import AdminApprovalActionModal from '../../components/common/AdminApprovalActionModal';
 import { assignQueueWorkApi, reassignQueueWorkApi } from '../../api/queueApi';
 import { getMechanicsDropdownApi } from '../../api/userApi';
 import { getMechanicWorkloadMeta } from '../../utils/mechanicWorkload';
@@ -68,6 +70,12 @@ export default function JobCardCreate() {
   const [selectedAssignBay, setSelectedAssignBay] = useState('');
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
+  const [approvalActionModal, setApprovalActionModal] = useState({
+    isOpen: false,
+    approval: null,
+    decision: 'APPROVED',
+    services: []
+  });
 
   const { menus, user, role } = useAuthStore();
   const isAdmin = isAdminRole(role, user);
@@ -685,6 +693,38 @@ export default function JobCardCreate() {
   const mechanics = mechanicsResponse?.data?.users || mechanicsResponse?.users || [];
   const bays = baysResponse?.data?.bays || baysResponse?.data?.data?.bays || baysResponse?.bays || [];
   const selectedBayItem = bays.find((bay) => String(bay.id) === String(selectedAssignBay));
+
+  const pendingAdditionalApprovals = useMemo(() => {
+    const approvals = Array.isArray(jobCard?.approvals) ? jobCard.approvals : [];
+    return approvals.filter((approval) => {
+      if (String(approval?.approvalType || '').toUpperCase() !== 'ADDITIONAL_WORK') return false;
+      if (approval?.respondedAt) return false;
+      const code = String(approval?.statusCode || approval?.status || 'PENDING').toUpperCase();
+      return code === 'PENDING';
+    });
+  }, [jobCard?.approvals]);
+
+  const approvalDecisionMutation = useMutation({
+    mutationFn: ({ approvalId, decision, comments }) => {
+      const payload = comments ? { comments } : {};
+      return decision === 'APPROVED'
+        ? approveRequestApi(approvalId, payload)
+        : rejectRequestApi(approvalId, payload);
+    },
+    onSuccess: (_res, variables) => {
+      toastSuccess(
+        variables.decision === 'APPROVED'
+          ? 'Additional work approved on behalf of customer'
+          : 'Additional work rejected on behalf of customer'
+      );
+      setApprovalActionModal({ isOpen: false, approval: null, decision: 'APPROVED', services: [] });
+      queryClient.invalidateQueries({ queryKey: ['job-cards'] });
+      queryClient.invalidateQueries({ queryKey: ['additional-work-requests'] });
+    },
+    onError: (error) => {
+      toastError(error?.response?.data?.message || error?.message || 'Failed to update approval status');
+    }
+  });
 
   const assignMutation = useMutation({
     mutationFn: ({ payload, isReassign }) => {
@@ -1498,6 +1538,91 @@ export default function JobCardCreate() {
                   </Grid>
                 )}
 
+                {isEditMode && isAdmin && !isFinalizedJobCard && pendingAdditionalApprovals.length > 0 && (
+                  <Box
+                    sx={{
+                      mb: 3,
+                      p: 2,
+                      borderRadius: 2,
+                      border: '1px solid #FDE68A',
+                      bgcolor: '#FFFBEB',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 1.5
+                    }}
+                  >
+                    <Typography variant="subtitle2" fontWeight={700} sx={{ color: '#92400E' }}>
+                      Pending Additional Work Approvals ({pendingAdditionalApprovals.length})
+                    </Typography>
+                    {pendingAdditionalApprovals.map((approval, idx) => {
+                      const approvalServices = (approval.services && approval.services.length > 0)
+                        ? approval.services
+                        : (jobCard?.services || []).filter((s) => s.isAdditional && (s.jobCardApprovalId === approval.id || s.approvalId === approval.id || s.approval_id === approval.id));
+                      return (
+                        <Box
+                          key={approval.id || idx}
+                          sx={{
+                            p: 1.5,
+                            borderRadius: 1.5,
+                            bgcolor: '#FFFFFF',
+                            border: '1px solid #FCD34D',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: 1.5
+                          }}
+                        >
+                          <Box sx={{ minWidth: 200, flex: 1 }}>
+                            <Typography variant="body2" fontWeight={700} sx={{ color: '#0F172A' }}>
+                              {approval.approvalCode ? `Approval Request: ${approval.approvalCode}` : `Additional Work Request #${idx + 1}`}
+                              {Number(approval.totalAmount || 0) > 0 ? ` · ${formatCurrency(Number(approval.totalAmount))}` : ''}
+                            </Typography>
+                            {approvalServices.length > 0 && (
+                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+                                {approvalServices.map((srv) => srv.serviceName || srv.name).filter(Boolean).join(', ')}
+                              </Typography>
+                            )}
+                            {approval.mechanicExplanation && (
+                              <Typography variant="caption" sx={{ color: '#475569', display: 'block', mt: 0.5 }}>
+                                {approval.mechanicExplanation}
+                              </Typography>
+                            )}
+                          </Box>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <Button
+                              type="button"
+                              variant="success"
+                              size="sm"
+                              onClick={() => setApprovalActionModal({
+                                isOpen: true,
+                                approval,
+                                decision: 'APPROVED',
+                                services: approvalServices
+                              })}
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="sm"
+                              onClick={() => setApprovalActionModal({
+                                isOpen: true,
+                                approval,
+                                decision: 'REJECTED',
+                                services: approvalServices
+                              })}
+                            >
+                              Reject
+                            </Button>
+                          </Box>
+                        </Box>
+                      );
+                    })}
+                  </Box>
+                )}
+
                 <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 2, color: 'text.secondary', textTransform: 'uppercase' }}>
                   {isEditMode ? 'Job Card Services' : 'Available Services'}
                 </Typography>
@@ -2157,6 +2282,23 @@ export default function JobCardCreate() {
           />
         </>
       )}
+
+      <AdminApprovalActionModal
+        isOpen={approvalActionModal.isOpen}
+        onClose={() => setApprovalActionModal({ isOpen: false, approval: null, decision: 'APPROVED', services: [] })}
+        approval={approvalActionModal.approval}
+        decision={approvalActionModal.decision}
+        services={approvalActionModal.services}
+        isSubmitting={approvalDecisionMutation.isPending}
+        onConfirm={(comments) => {
+          if (!approvalActionModal.approval?.id) return;
+          approvalDecisionMutation.mutate({
+            approvalId: approvalActionModal.approval.id,
+            decision: approvalActionModal.decision,
+            comments
+          });
+        }}
+      />
     </Box>
   );
 }

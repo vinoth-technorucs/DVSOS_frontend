@@ -16,6 +16,8 @@ import { ROUTES } from '../../config/routes';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { toastSuccess, toastError } from '../../notifications/toast';
 import { postponeJobCardServiceApi, resumeJobCardServiceApi } from '../../api/jobCardApi';
+import { approveRequestApi, rejectRequestApi } from '../../api/approvalApi';
+import AdminApprovalActionModal from '../../components/common/AdminApprovalActionModal';
 import { getMechanicsDropdownApi } from '../../api/userApi';
 import { getMechanicWorkloadMeta } from '../../utils/mechanicWorkload';
 import MechanicAutocomplete from '../../components/common/MechanicAutocomplete';
@@ -93,6 +95,12 @@ export default function JobCardDetailPage() {
   const [resumeModal, setResumeModal] = useState({ isOpen: false, item: null });
   const [selectedMechanic, setSelectedMechanic] = useState('');
   const [selectedBay, setSelectedBay] = useState('');
+  const [approvalActionModal, setApprovalActionModal] = useState({
+    isOpen: false,
+    approval: null,
+    decision: 'APPROVED',
+    services: []
+  });
 
   const resumeQueueCategory = resumeModal.item?.category || 'mechanical';
 
@@ -141,6 +149,28 @@ export default function JobCardDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['job-card-edit-mechanics'] });
     },
     onError: (error) => toastError(error?.response?.data?.message || error?.message || 'Failed to resume service')
+  });
+
+  const approvalDecisionMutation = useMutation({
+    mutationFn: ({ approvalId, decision, comments }) => {
+      const payload = comments ? { comments } : {};
+      return decision === 'APPROVED'
+        ? approveRequestApi(approvalId, payload)
+        : rejectRequestApi(approvalId, payload);
+    },
+    onSuccess: (_res, variables) => {
+      toastSuccess(
+        variables.decision === 'APPROVED'
+          ? 'Additional work approved on behalf of customer'
+          : 'Additional work rejected on behalf of customer'
+      );
+      setApprovalActionModal({ isOpen: false, approval: null, decision: 'APPROVED', services: [] });
+      queryClient.invalidateQueries({ queryKey: ['job-cards'] });
+      queryClient.invalidateQueries({ queryKey: ['additional-work-requests'] });
+    },
+    onError: (error) => {
+      toastError(error?.response?.data?.message || error?.message || 'Failed to update approval status');
+    }
   });
 
   const handleBack = () => {
@@ -1370,6 +1400,8 @@ export default function JobCardDetailPage() {
                 <Box sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
                   {jobCard.approvals.filter((a) => a.approvalType === 'ADDITIONAL_WORK' && (a.mechanicExplanation || a.voiceNoteUrl || (a.services && a.services.length > 0))).map((approval, idx) => {
                     const approvalStatus = approval.statusCode || approval.customerResponse || approval.status || 'PENDING';
+                    const normalizedApprovalCode = String(approval.statusCode || approval.status || 'PENDING').toUpperCase();
+                    const canAdminRespond = isAdmin && !isJobDelivered && !approval.respondedAt && normalizedApprovalCode === 'PENDING';
                     const approvalServices = (approval.services && approval.services.length > 0)
                       ? approval.services
                       : (jobCard.services || []).filter((s) => s.isAdditional && (s.jobCardApprovalId === approval.id || s.approvalId === approval.id || s.approval_id === approval.id));
@@ -1422,7 +1454,37 @@ export default function JobCardDetailPage() {
                             <StatusBadge status={approvalStatus} />
                           </Box>
 
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+                            {canAdminRespond && (
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }} onClick={(e) => e.stopPropagation()}>
+                                <Button
+                                  type="button"
+                                  variant="success"
+                                  size="sm"
+                                  onClick={() => setApprovalActionModal({
+                                    isOpen: true,
+                                    approval,
+                                    decision: 'APPROVED',
+                                    services: approvalServices
+                                  })}
+                                >
+                                  Approve
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="danger"
+                                  size="sm"
+                                  onClick={() => setApprovalActionModal({
+                                    isOpen: true,
+                                    approval,
+                                    decision: 'REJECTED',
+                                    services: approvalServices
+                                  })}
+                                >
+                                  Reject
+                                </Button>
+                              </Box>
+                            )}
                             {approval.createdAt && (
                               <Typography variant="caption" color="text.secondary">
                                 {formatDateTime(approval.createdAt)}
@@ -1488,6 +1550,17 @@ export default function JobCardDetailPage() {
                                   <Mic size={16} /> Recorded Voice Note Audio:
                                 </Typography>
                                 <audio controls src={approval.voiceNoteUrl} style={{ width: '100%', height: 40 }} />
+                              </Box>
+                            )}
+
+                            {approval.customerResponse && (
+                              <Box>
+                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                                  Approval Response / Comments
+                                </Typography>
+                                <Typography variant="body2" sx={{ color: '#1e293b', bgcolor: '#ffffff', p: 1.5, borderRadius: 1, border: '1px solid #e2e8f0', whiteSpace: 'pre-wrap' }}>
+                                  {approval.customerResponse}
+                                </Typography>
                               </Box>
                             )}
                           </Box>
@@ -2229,6 +2302,23 @@ export default function JobCardDetailPage() {
           />
         </>
       )}
+
+      <AdminApprovalActionModal
+        isOpen={approvalActionModal.isOpen}
+        onClose={() => setApprovalActionModal({ isOpen: false, approval: null, decision: 'APPROVED', services: [] })}
+        approval={approvalActionModal.approval}
+        decision={approvalActionModal.decision}
+        services={approvalActionModal.services}
+        isSubmitting={approvalDecisionMutation.isPending}
+        onConfirm={(comments) => {
+          if (!approvalActionModal.approval?.id) return;
+          approvalDecisionMutation.mutate({
+            approvalId: approvalActionModal.approval.id,
+            decision: approvalActionModal.decision,
+            comments
+          });
+        }}
+      />
 
     </Box>
   );
