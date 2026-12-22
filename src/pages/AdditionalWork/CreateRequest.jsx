@@ -14,7 +14,9 @@ import { createAdditionalWorkRequestApi, getAdditionalWorkContextApi } from '../
 import { toastError, toastSuccess } from '../../notifications/toast';
 import { ROUTES } from '../../config/routes';
 import { formatCurrency, formatDate, formatPhone, snakeToLabel } from '../../utils/formatters';
-import { computeBillingTotals } from '../../utils/billingCalculations';
+import { computeBillingTotals, isAdminRole } from '../../utils/billingCalculations';
+import useAuthStore from '../../store/useAuthStore';
+import CustomerCategoryBadge from '../../components/common/CustomerCategoryBadge';
 
 const TAX_RATE = 0;
 
@@ -1045,8 +1047,10 @@ export function AdditionalWorkRequestScreen({
                   billingState={billingState}
                   totals={billingTotals}
                   onChange={setBillingState}
+                  disabled={!isAdminRole(useAuthStore.getState().role, useAuthStore.getState().user)}
                   subtotalLabel="Service Charges"
                   finalLabel="Approval Total"
+                  lockNotice={!isAdminRole(useAuthStore.getState().role, useAuthStore.getState().user) ? 'Auto-calculated & locked by Admin pricing policy' : ''}
                 />
               </Box>
               {pendingApproval && (

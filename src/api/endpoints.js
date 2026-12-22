@@ -138,6 +138,20 @@ export const ENDPOINTS = {
     STATUS: (id) => `/customers/status/${id}`,
   },
 
+  CUSTOMER_PRICING: {
+    CATEGORY_RULES: '/customer-pricing/category-rules',
+    UPDATE_CATEGORY_RULE: (categoryCode) => `/customer-pricing/category-rules/${categoryCode}`,
+    CUSTOMER_DISCOUNTS: '/customer-pricing/customer-discounts',
+    CUSTOMER_PROFILE: (customerId) => `/customer-pricing/customer-discounts/${customerId}`,
+    CUSTOMER_DISCOUNT_BY_ID: (id) => `/customer-pricing/customer-discounts/${id}`,
+    ASSIGN_CATEGORY: (customerId) => `/customer-pricing/customers/${customerId}/category`,
+    TAX_SETTINGS: '/customer-pricing/tax-settings',
+    PREVIEW: '/customer-pricing/preview',
+    FINANCIAL_SUMMARY: '/customer-pricing/financial-summary',
+    INVOICES: '/customer-pricing/invoices',
+    INVOICE_BREAKDOWN: (jobCardId) => `/customer-pricing/invoices/${jobCardId}`,
+  },
+
   // Roles
   ROLES: {
     LIST: '/roles/list',

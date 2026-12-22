@@ -36,6 +36,8 @@ import LocationList from '../pages/Locations/LocationList';
 import LocationForm from '../pages/Locations/LocationForm';
 import AuditLogsPage from '../pages/Admin/AuditLogs';
 import AuditLogDetailsPage from '../pages/Admin/AuditLogDetails';
+import CustomerPricingPage from '../pages/Admin/CustomerPricingPage';
+import FinancialSummaryPage from '../pages/Admin/FinancialSummaryPage';
 import UserForm from '../pages/Users/UserForm';
 import UserView from '../pages/Users/UserView';
 import LocationView from '../pages/Locations/LocationView';
@@ -190,6 +192,8 @@ export const router = createBrowserRouter([
               { path: 'locations/:slug', element: <LocationView /> },
               { path: 'audit-logs', element: <AuditLogsPage /> },
               { path: 'audit-logs/:id', element: <AuditLogDetailsPage /> },
+              { path: 'admin/pricing-discounts', element: <CustomerPricingPage /> },
+              { path: 'admin/financial-summary', element: <FinancialSummaryPage /> },
             ],
           },
           {

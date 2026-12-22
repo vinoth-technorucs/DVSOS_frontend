@@ -10,6 +10,9 @@ import { toastSuccess } from '../../notifications/toast';
 import { ROUTES } from '../../config/routes';
 import RHFSwitch from '../../components/form/RHFSwitch';
 import StatusFilter from '../../components/common/StatusFilter';
+import CustomerCategoryBadge from '../../components/common/CustomerCategoryBadge';
+import { CUSTOMER_CATEGORY_OPTIONS, formatDiscountLabel } from '../../constants/customerCategories';
+import { FormControl, InputLabel } from '@mui/material';
 
 const INITIAL_CUSTOMERS = [
   { id: '1', name: 'Ramesh Patel', email: 'ramesh@gmail.com', mobile: '9876543210', address: '45 Green Park, Madurai', visits: 4, status: 'ACTIVE' },
@@ -30,6 +33,7 @@ export default function CustomerListPage() {
   const [anchorEl, setAnchorEl] = useState(null);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [statusFilter, setStatusFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const { canRead, canCreate, canUpdate } = usePermissions();
   const canReadCustomers = canRead('/customers');
   const canCreateCustomers = canCreate('/customers');
@@ -39,7 +43,8 @@ export default function CustomerListPage() {
     page,
     limit,
     search,
-    status: statusFilter ? statusFilter.toLowerCase() : undefined
+    status: statusFilter ? statusFilter.toLowerCase() : undefined,
+    category: categoryFilter || undefined
   });
   const statusMutation = useUpdateCustomerStatus();
 
@@ -104,6 +109,23 @@ export default function CustomerListPage() {
     //   )
     // },
     {
+      header: 'Category',
+      accessor: 'customerCategory',
+      render: (row) => {
+        const override = row.discountOverride?.isActive ? row.discountOverride : null;
+        const discountLabel = override
+          ? formatDiscountLabel(override.discountType, override.discountValue, override.maxDiscountAmount)
+          : '';
+        return (
+          <CustomerCategoryBadge
+            category={row.customerCategory}
+            label={row.customerCategoryLabel}
+            discountLabel={discountLabel}
+          />
+        );
+      }
+    },
+    {
       header: 'Total Visits',
       accessor: 'visits',
       render: (row) => <Typography variant="caption" sx={{ bgcolor: 'grey.100', color: 'text.primary', border: '1px solid', borderColor: 'divider', borderRadius: 1, px: 1, py: 0.5 }}>{row.visits || 0} visits</Typography>
@@ -160,6 +182,20 @@ export default function CustomerListPage() {
           value={statusFilter}
           onChange={(val) => { setStatusFilter(val); setPage(1); }}
         />
+        <FormControl size="small" sx={{ minWidth: 165 }}>
+          <InputLabel>Category</InputLabel>
+          <Select
+            label="Category"
+            value={categoryFilter}
+            onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}
+            sx={{ bgcolor: '#FFFFFF' }}
+          >
+            <MenuItem value="">All Categories</MenuItem>
+            {CUSTOMER_CATEGORY_OPTIONS.map((opt) => (
+              <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+            ))}
+          </Select>
+        </FormControl>
       </Box>
 
       <Card sx={{ borderRadius: 0 }}>

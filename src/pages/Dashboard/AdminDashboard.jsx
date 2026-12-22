@@ -1,11 +1,13 @@
 import { Grid, Box, Typography, Card, CardContent, Chip } from "@mui/material";
-import { Users, ShieldCheck, Wrench, ClipboardList, Mail } from "lucide-react";
+import { Users, ShieldCheck, Wrench, ClipboardList, Mail, IndianRupee, Percent, Wallet, Clock } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ROUTES } from "../../config/routes";
 import { useAdminDashboard } from "../../queries/useDashboardQueries";
 import DataTable from "../../components/common/DataTable";
 import Loader from "../../components/common/Loader";
 import KpiCard from "../../components/common/KpiCard";
+import CustomerCategoryBadge from "../../components/common/CustomerCategoryBadge";
+import { formatCurrency } from "../../utils/formatters";
 
 const formatDate = (dateValue) => {
   if (!dateValue) {
@@ -23,6 +25,7 @@ export default function AdminDashboard() {
   const navigate = useNavigate();
   const { data: dashboardData, isLoading } = useAdminDashboard();
   const summary = dashboardData?.data?.summary || {};
+  const categoryBreakdown = dashboardData?.data?.categoryBreakdown || [];
   const recentUsers = dashboardData?.data?.recentUsers || [];
 
   const columns = [
@@ -141,6 +144,37 @@ export default function AdminDashboard() {
     },
   ];
 
+  const financialKpis = [
+    {
+      label: "Net Revenue",
+      value: formatCurrency(summary.netRevenue || 0),
+      icon: IndianRupee,
+      theme: "darkTeal",
+      action: () => navigate(ROUTES.ADMIN_FINANCIAL_SUMMARY),
+    },
+    {
+      label: "Discounts Given",
+      value: formatCurrency(summary.totalDiscounts || 0),
+      icon: Percent,
+      theme: "teal",
+      action: () => navigate(ROUTES.ADMIN_PRICING_DISCOUNTS),
+    },
+    {
+      label: "Collected",
+      value: formatCurrency(summary.collectedAmount || 0),
+      icon: Wallet,
+      theme: "sky",
+      action: () => navigate(ROUTES.ADMIN_FINANCIAL_SUMMARY),
+    },
+    {
+      label: "Pending",
+      value: formatCurrency(summary.pendingAmount || 0),
+      icon: Clock,
+      theme: "navy",
+      action: () => navigate(ROUTES.ADMIN_FINANCIAL_SUMMARY),
+    },
+  ];
+
   if (isLoading) {
     return (
       <Box
@@ -175,6 +209,55 @@ export default function AdminDashboard() {
           </Grid>
         ))}
       </Grid>
+
+      <Grid container spacing={2} sx={{ mb: 3 }}>
+        {financialKpis.map((kpi, i) => (
+          <Grid item xs={12} sm={6} md={6} lg={3} key={i}>
+            <KpiCard
+              label={kpi.label}
+              value={kpi.value}
+              icon={kpi.icon}
+              theme={kpi.theme}
+              onClick={kpi.action}
+            />
+          </Grid>
+        ))}
+      </Grid>
+
+      {categoryBreakdown.length > 0 && (
+        <Grid container spacing={2} sx={{ mb: 3 }}>
+          {categoryBreakdown.map((item) => (
+            <Grid item xs={12} md={4} key={item.categoryCode}>
+              <Card
+                onClick={() => navigate(ROUTES.ADMIN_FINANCIAL_SUMMARY)}
+                sx={{
+                  borderRadius: 0,
+                  cursor: "pointer",
+                  border: "1px solid #E5E7EB",
+                  "&:hover": { borderColor: "primary.main" },
+                }}
+              >
+                <CardContent sx={{ p: 2.5 }}>
+                  <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
+                    <CustomerCategoryBadge category={item.categoryCode} label={item.displayName} />
+                    <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                      {item.count} invoices
+                    </Typography>
+                  </Box>
+                  <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.5 }}>
+                    <Typography variant="body2" color="text.secondary">Revenue</Typography>
+                    <Typography variant="body2" fontWeight={800}>{formatCurrency(item.netRevenue)}</Typography>
+                  </Box>
+                  <Box sx={{ display: "flex", justifyContent: "space-between" }}>
+                    <Typography variant="body2" color="text.secondary">Discounts</Typography>
+                    <Typography variant="body2" fontWeight={700} color="success.main">{formatCurrency(item.discounts)}</Typography>
+                  </Box>
+                </CardContent>
+              </Card>
+            </Grid>
+          ))}
+        </Grid>
+      )}
 
       <Grid container spacing={3}>
         <Grid item xs={12} md={12}>

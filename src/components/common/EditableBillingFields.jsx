@@ -1,4 +1,5 @@
 import { Box, Divider, TextField, Typography } from '@mui/material';
+import { Lock } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatters';
 
 function BillingRowInput({
@@ -70,6 +71,8 @@ export default function EditableBillingFields({
   disabled = false,
   subtotalLabel = 'Service Charges',
   finalLabel = 'Grand Total',
+  lockNotice = '',
+  discountLabel = 'Discount',
 }) {
   const updateField = (field, value) => {
     if (value !== '' && Number(value) < 0) return;
@@ -78,6 +81,14 @@ export default function EditableBillingFields({
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+      {disabled && lockNotice && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, px: 1.25, py: 0.75, bgcolor: '#EFF6FF', borderRadius: 1, border: '1px solid #BFDBFE' }}>
+          <Lock size={13} color="#1D4ED8" />
+          <Typography variant="caption" sx={{ color: '#1E40AF', fontWeight: 600 }}>
+            {lockNotice}
+          </Typography>
+        </Box>
+      )}
       <BillingRowInput
         label={subtotalLabel}
         value={billingState.manualSubtotal}
@@ -88,7 +99,7 @@ export default function EditableBillingFields({
         onReset={() => updateField('manualSubtotal', '')}
       />
       <BillingRowInput
-        label="Discount"
+        label={discountLabel}
         value={billingState.discountAmount}
         placeholder="0"
         disabled={disabled}

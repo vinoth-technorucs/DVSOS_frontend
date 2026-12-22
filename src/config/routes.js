@@ -31,6 +31,8 @@ export const ROUTES = {
   ADMIN_LOCATIONS_VIEW: '/locations/view/:slug',
   ADMIN_AUDIT_LOGS: '/audit-logs',
   ADMIN_AUDIT_LOG_DETAILS: '/audit-logs/:id',
+  ADMIN_PRICING_DISCOUNTS: '/admin/pricing-discounts',
+  ADMIN_FINANCIAL_SUMMARY: '/admin/financial-summary',
   ADMIN_MASTER_ITEMS: '/master-items',
   ADMIN_MASTER_ITEMS_NEW: '/master-items/new',
   ADMIN_MASTER_ITEMS_EDIT: '/master-items/edit/:slug',

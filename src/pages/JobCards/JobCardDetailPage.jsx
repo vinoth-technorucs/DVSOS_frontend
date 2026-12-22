@@ -10,6 +10,8 @@ import BackButton from '../../components/common/BackButton';
 import PageHeader from '../../components/shared/PageHeader';
 import Modal from '../../components/common/Modal';
 import { formatDateTime, formatCurrency } from '../../utils/formatters';
+import { extractAuthoritativeBillingSummary, isAdminRole } from '../../utils/billingCalculations';
+import CustomerCategoryBadge from '../../components/common/CustomerCategoryBadge';
 import { ROUTES } from '../../config/routes';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { toastSuccess, toastError } from '../../notifications/toast';
@@ -313,8 +315,9 @@ export default function JobCardDetailPage() {
     displayJobCard.notes ? { label: 'Notes', value: displayJobCard.notes } : null
   ].filter(Boolean);
 
-  const taxRate = jobCard.billing?.taxRate ?? jobCard.taxRate ?? 18;
-  const rawTotalSubtotal = jobCard.billing?.serviceSubtotal ?? jobCard.serviceSubtotal ?? (displayJobCard.estimatedCost / (1 + taxRate / 100));
+  const authoritativeBilling = extractAuthoritativeBillingSummary(jobCard);
+  const taxRate = authoritativeBilling.taxRate;
+  const rawTotalSubtotal = authoritativeBilling.serviceSubtotal;
 
   const validInitialServices = defaultServices.filter(s => s.status !== 'REJECTED' && s.status !== 'CANCELLED');
   const initialServicesSum = validInitialServices.reduce((sum, s) => sum + (Number(s.price || 0) * Number(s.quantity || 1)), 0);
@@ -327,11 +330,12 @@ export default function JobCardDetailPage() {
   const fallbackBaseSubtotal = Math.max(0, rawTotalSubtotal - approvedAdditionalTotal);
   const baseSubtotal = hasItemPrices ? initialServicesSum : (fallbackBaseSubtotal > 0 ? fallbackBaseSubtotal : rawTotalSubtotal);
 
-  const discountAmount = jobCard.billing?.discountAmount ?? jobCard.discountAmount ?? 0;
-  const combinedSubtotal = baseSubtotal + approvedAdditionalTotal;
-  const taxableAmount = Math.max(0, combinedSubtotal - discountAmount);
-  const totalTaxAmount = (taxableAmount * (taxRate / 100));
-  const totalGrandTotal = taxableAmount + totalTaxAmount;
+  const discountAmount = authoritativeBilling.discountAmount;
+  const totalTaxAmount = authoritativeBilling.taxAmount;
+  const totalGrandTotal = authoritativeBilling.finalAmount;
+  const customerCategory = jobCard.pricingMeta?.customerCategory || jobCard.customer?.customerCategory;
+  const customerCategoryLabel = jobCard.pricingMeta?.customerCategoryLabel || jobCard.customer?.customerCategoryLabel;
+  const isAdmin = isAdminRole(role, user);
 
   const getInitials = (name) => {
     if (!name || name === 'Unknown' || name === '—') return 'CU';
@@ -926,9 +930,12 @@ export default function JobCardDetailPage() {
                         {getInitials(displayJobCard.ownerName)}
                       </Box>
                       <Box>
-                        <Typography variant="subtitle1" fontWeight={700} sx={{ color: '#0f172a', lineHeight: 1.2 }}>
-                          {displayJobCard.ownerName}
-                        </Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                          <Typography variant="subtitle1" fontWeight={700} sx={{ color: '#0f172a', lineHeight: 1.2 }}>
+                            {displayJobCard.ownerName}
+                          </Typography>
+                          <CustomerCategoryBadge category={customerCategory} label={customerCategoryLabel} />
+                        </Box>
                         <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, mt: 0.25 }}>
                           {displayJobCard.ownerMobile}
                         </Typography>
@@ -1290,8 +1297,19 @@ export default function JobCardDetailPage() {
 
                 {discountAmount > 0 && (
                   <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <Typography variant="body2" color="text.secondary">Discount</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      Discount {authoritativeBilling.discountReason ? `(${authoritativeBilling.discountReason})` : ''}
+                    </Typography>
                     <Typography variant="body2" fontWeight={700} color="success.main">-{formatCurrency(discountAmount)}</Typography>
+                  </Box>
+                )}
+
+                {isAdmin && jobCard.pricingMeta?.priceMultiplier && Number(jobCard.pricingMeta.priceMultiplier) !== 1 && (
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <Typography variant="caption" color="text.secondary">Admin Pricing Multiplier</Typography>
+                    <Typography variant="caption" fontWeight={700} color="error.main">
+                      {jobCard.pricingMeta.priceMultiplier}x ({jobCard.pricingMeta.appliedPricingSource || 'CATEGORY_RULE'})
+                    </Typography>
                   </Box>
                 )}
 

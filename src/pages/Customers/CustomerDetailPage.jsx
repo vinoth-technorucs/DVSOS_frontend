@@ -1,11 +1,16 @@
 import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Box, Card, Typography, Grid } from '@mui/material';
-import { User, Mail, Phone, ToggleRight, ToggleLeft, Calendar, Clock, MapPin, Activity } from 'lucide-react';
+import { User, Mail, Phone, ToggleRight, ToggleLeft, Calendar, Clock, MapPin, Activity, Percent } from 'lucide-react';
 import BackButton from '../../components/common/BackButton';
 import Loader from '../../components/common/Loader';
+import Button from '../../components/common/Button';
+import CustomerCategoryBadge from '../../components/common/CustomerCategoryBadge';
 import { ROUTES } from '../../config/routes';
 import { useCustomerDetails } from '../../queries/useDataQueries';
+import { formatDiscountLabel } from '../../constants/customerCategories';
+import { isAdminRole } from '../../utils/billingCalculations';
+import useAuthStore from '../../store/useAuthStore';
 
 const formatDate = (dateString) => {
   if (!dateString) return 'N/A';
@@ -62,6 +67,8 @@ export default function CustomerDetailPage() {
   const navigate = useNavigate();
 
   const identifier = slug || id;
+  const { role, user } = useAuthStore();
+  const isAdmin = isAdminRole(role, user);
   const { data: response, isLoading } = useCustomerDetails(identifier);
   const customer = response?.data;
   const history = customer?.jobCards || [];
@@ -90,9 +97,23 @@ export default function CustomerDetailPage() {
 
   return (
     <Box sx={{ p: { xs: 2, md: '19px' } }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 4 }}>
-        <Typography variant="h5" fontWeight={800}>Customer Details</Typography>
-        <BackButton to={ROUTES.CUSTOMERS} label="Back to Customers" />
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 4, flexWrap: 'wrap', gap: 2 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+          <Typography variant="h5" fontWeight={800}>Customer Details</Typography>
+          <CustomerCategoryBadge
+            category={customer.customerCategory}
+            label={customer.customerCategoryLabel}
+            size="medium"
+          />
+        </Box>
+        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
+          {isAdmin && (
+            <Button variant="secondary" onClick={() => navigate(ROUTES.ADMIN_PRICING_DISCOUNTS)}>
+              Manage Pricing & Discounts
+            </Button>
+          )}
+          <BackButton to={ROUTES.CUSTOMERS} label="Back to Customers" />
+        </Box>
       </Box>
 
       <Card
@@ -193,6 +214,28 @@ export default function CustomerDetailPage() {
                 icon={Calendar}
                 label="Created On"
                 value={formatDate(customer?.createdAt)}
+              />
+              <DetailRow
+                icon={Percent}
+                label="Category / Discount"
+                value={
+                  <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5 }}>
+                    <CustomerCategoryBadge
+                      category={customer?.customerCategory}
+                      label={customer?.customerCategoryLabel}
+                    />
+                    {customer?.discountOverride?.isActive && (
+                      <Typography variant="caption" color="success.main" fontWeight={700}>
+                        Override: {formatDiscountLabel(customer.discountOverride.discountType, customer.discountOverride.discountValue, customer.discountOverride.maxDiscountAmount)}
+                      </Typography>
+                    )}
+                    {isAdmin && customer?.discountOverride?.priceMultiplier && (
+                      <Typography variant="caption" color="error.main" fontWeight={700}>
+                        Custom Multiplier: {customer.discountOverride.priceMultiplier}x
+                      </Typography>
+                    )}
+                  </Box>
+                }
               />
               <DetailRow
                 icon={Clock}

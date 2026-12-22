@@ -9,6 +9,10 @@ import RHFSelect from '../../components/form/RHFSelect';
 import Button from '../../components/common/Button';
 import { toastSuccess, toastError } from '../../notifications/toast';
 import { ROUTES } from '../../config/routes';
+import CustomerCategoryBadge from '../../components/common/CustomerCategoryBadge';
+import { CUSTOMER_CATEGORY_OPTIONS } from '../../constants/customerCategories';
+import { isAdminRole } from '../../utils/billingCalculations';
+import useAuthStore from '../../store/useAuthStore';
 
 
 import { useCustomerDetails } from '../../queries/useDataQueries';
@@ -23,7 +27,9 @@ const schema = z.object({
   emailId: commonValidations.optionalEmail,
   mobileNo: commonValidations.mobile,
   alternateMobileNo: commonValidations.optionalMobile,
-  address: commonValidations.requiredString('Billing Address', 200)
+  address: commonValidations.requiredString('Billing Address', 200),
+  customerCategory: z.enum(['SPECIAL', 'NORMAL', 'PROBLEMATIC']).optional(),
+  categoryNotes: z.string().max(500).optional()
 });
 
 export default function CustomerForm() {
@@ -34,6 +40,8 @@ export default function CustomerForm() {
 
   const { data: customerDetails, isLoading } = useCustomerDetails(identifier);
   const updateMutation = useUpdateCustomer();
+  const { role, user } = useAuthStore();
+  const isAdmin = isAdminRole(role, user);
 
   const methods = useForm({
     mode: 'onChange',
@@ -43,7 +51,9 @@ export default function CustomerForm() {
       emailId: '',
       mobileNo: '',
       alternateMobileNo: '',
-      address: ''
+      address: '',
+      customerCategory: 'NORMAL',
+      categoryNotes: ''
     }
   });
 
@@ -57,7 +67,9 @@ export default function CustomerForm() {
         emailId: customer.emailId || '',
         mobileNo: customer.mobileNo || '',
         alternateMobileNo: customer.alternateMobileNo || '',
-        address: customer.address || ''
+        address: customer.address || '',
+        customerCategory: customer.customerCategory || 'NORMAL',
+        categoryNotes: customer.categoryNotes || ''
       });
     }
   }, [isEdit, customerDetails, reset]);
@@ -72,7 +84,11 @@ export default function CustomerForm() {
             emailId: data.emailId,
             mobileNo: data.mobileNo,
             alternateMobileNo: data.alternateMobileNo,
-            address: data.address
+            address: data.address,
+            ...(isAdmin ? {
+              customerCategory: data.customerCategory || 'NORMAL',
+              categoryNotes: data.categoryNotes || ''
+            } : {})
           }
         });
       } else {
@@ -152,6 +168,39 @@ export default function CustomerForm() {
               <RHFTextarea name="address" label="Billing Address" placeholder="Enter address details" rows={3} required />
             </Grid>
           </Grid>
+
+          {isEdit && (
+            <Box sx={{ borderTop: '1px solid', borderColor: 'divider', pt: 3, mt: 2 }}>
+              <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
+                Customer Category
+              </Typography>
+              {isAdmin ? (
+                <Grid container spacing={3}>
+                  <Grid item xs={12} md={4}>
+                    <RHFSelect
+                      name="customerCategory"
+                      label="Category"
+                      options={CUSTOMER_CATEGORY_OPTIONS}
+                    />
+                  </Grid>
+                  <Grid item xs={12} md={8}>
+                    <RHFTextField
+                      name="categoryNotes"
+                      label="Internal Category Notes"
+                      placeholder="Reason or note visible to staff"
+                    />
+                  </Grid>
+                </Grid>
+              ) : (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                  <CustomerCategoryBadge category={customerDetails?.data?.customerCategory} size="medium" />
+                  <Typography variant="caption" color="text.secondary">
+                    Managed by Admin only
+                  </Typography>
+                </Box>
+              )}
+            </Box>
+          )}
           <Box sx={{ borderTop: '1px solid', borderColor: 'divider', mt: 4, pt: 3, display: 'flex', justifyContent: 'flex-end', gap: 2 }}>
             <Button variant="secondary" type="button" onClick={() => navigate(ROUTES.CUSTOMERS)} > Cancel </Button>
             <Button variant="primary" type="submit" isLoading={updateMutation.isPending} > {isEdit ? 'Save Changes' : 'Submit'} </Button>

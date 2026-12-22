@@ -13,7 +13,9 @@ import EditableBillingFields from '../../components/common/EditableBillingFields
 import { toastSuccess, toastError, toastInfo } from '../../notifications/toast';
 import { ROUTES } from '../../config/routes';
 import { formatCurrency, formatDateTime, formatDate } from '../../utils/formatters';
-import { buildBillingPayload, computeBillingTotals } from '../../utils/billingCalculations';
+import { buildBillingPayload, computeBillingTotals, isAdminRole } from '../../utils/billingCalculations';
+import CustomerCategoryBadge from '../../components/common/CustomerCategoryBadge';
+import { customerPricingApi } from '../../api/customerPricingApi';
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import useMasterDataStore from '../../store/useMasterDataStore';
 import { useJobCard } from '../../queries/useDataQueries';
@@ -65,7 +67,9 @@ export default function JobCardCreate() {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
 
-  const { menus, user } = useAuthStore();
+  const { menus, user, role } = useAuthStore();
+  const isAdmin = isAdminRole(role, user);
+  const [pricingPreview, setPricingPreview] = useState(null);
   const { canUpdate } = usePermissions();
   const canUpdateJobCards = canUpdate('/job-cards');
   const locationId = user?.locationId || user?.location_id || user?.branchId || '';
@@ -773,12 +777,74 @@ export default function JobCardCreate() {
   };
 
   const currentJcStatusCode = String(jobCard?.currentStatus?.statusCode || jobCard?.currentStatus?.code || '').toUpperCase();
-  const isBillingLocked = isEditMode && (
-    !canUpdateJobCards
-    || currentJcStatusCode === 'PAYMENT_DONE'
+  const isFinalizedJobCard = isEditMode && (
+    currentJcStatusCode === 'PAYMENT_DONE'
     || currentJcStatusCode.includes('DELIVERED')
     || currentJcStatusCode === 'REJECTED'
   );
+  const isBillingLocked = isFinalizedJobCard || !isAdmin || (isEditMode && !canUpdateJobCards);
+  const customerIdForPricing = jobCard?.customerId || jobCard?.customer?.id || null;
+
+  useEffect(() => {
+    if (!customerIdForPricing || isFinalizedJobCard) return;
+    if (isAdmin && isEditMode && pricingPreview) return;
+
+    let cancelled = false;
+    const payload = {
+      customerId: Number(customerIdForPricing),
+      ...(jobCard?.id ? { jobCardId: Number(jobCard.id) } : {}),
+      serviceItems: selectedServices
+        .filter((s) => !isServiceRejectedOrCancelled(s))
+        .map((s) => ({
+          jobCardServiceId: s.jobCardServiceId || null,
+          serviceItemId: Number(s.serviceItemId || s.id),
+          serviceName: s.name,
+          quantity: Math.max(1, Number(s.quantity || 1)),
+        })),
+    };
+
+    customerPricingApi.previewPricing(payload)
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data;
+        if (!data) return;
+        setPricingPreview(data);
+
+        if (!isAdmin) {
+          setBillingState({
+            manualSubtotal: '',
+            discountAmount: String(Number(data.discountAmount ?? 0)),
+            taxRate: String(Number(data.taxRate ?? 0)),
+            manualTaxAmount: '',
+            manualFinalAmount: '',
+          });
+
+          if (Array.isArray(data.services) && data.services.length > 0) {
+            const byJcId = new Map(data.services.filter((s) => s.jobCardServiceId).map((s) => [s.jobCardServiceId, s.price]));
+            const byItemId = new Map(data.services.map((s) => [s.serviceItemId, s.price]));
+            setSelectedServices((prev) => {
+              let changed = false;
+              const next = prev.map((srv) => {
+                const nextPrice = (srv.jobCardServiceId && byJcId.get(srv.jobCardServiceId))
+                  ?? byItemId.get(Number(srv.serviceItemId || srv.id));
+                if (nextPrice !== undefined && Number(srv.price) !== Number(nextPrice)) {
+                  changed = true;
+                  return { ...srv, price: Number(nextPrice) };
+                }
+                return srv;
+              });
+              return changed ? next : prev;
+            });
+          }
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [customerIdForPricing, isFinalizedJobCard, isAdmin, isEditMode, jobCard?.id, selectedServices.length]);
+
   const billingTotals = computeBillingTotals({
     itemsSubtotal: subtotal,
     discountAmount: billingState.discountAmount,
@@ -788,6 +854,9 @@ export default function JobCardCreate() {
     manualFinalAmount: billingState.manualFinalAmount,
   });
   const grandTotal = billingTotals.finalAmount;
+  const activeCategoryCode = pricingPreview?.pricingMeta?.customerCategory || jobCard?.pricingMeta?.customerCategory || jobCard?.customer?.customerCategory;
+  const activeCategoryLabel = pricingPreview?.pricingMeta?.customerCategoryLabel || jobCard?.pricingMeta?.customerCategoryLabel || jobCard?.customer?.customerCategoryLabel;
+  const activeDiscountReason = pricingPreview?.discountReason || jobCard?.pricingMeta?.discountReason || jobCard?.discountReason || '';
 
   const renderServicePriceCell = (service) => {
     const isRejected = isServiceRejectedOrCancelled(service);
@@ -1042,9 +1111,14 @@ export default function JobCardCreate() {
                             {getInitials(watch('ownerName') || jobCard?.ownerName || jobCard?.customer?.fullName)}
                           </Box>
                           <Box>
-                            <Typography variant="subtitle1" fontWeight={700} sx={{ color: '#0f172a', lineHeight: 1.2 }}>
-                              {watch('ownerName') || jobCard?.ownerName || jobCard?.customer?.fullName || '—'}
-                            </Typography>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                              <Typography variant="subtitle1" fontWeight={700} sx={{ color: '#0f172a', lineHeight: 1.2 }}>
+                                {watch('ownerName') || jobCard?.ownerName || jobCard?.customer?.fullName || '—'}
+                              </Typography>
+                              {activeCategoryCode && (
+                                <CustomerCategoryBadge category={activeCategoryCode} label={activeCategoryLabel} />
+                              )}
+                            </Box>
                             <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, mt: 0.25 }}>
                               {watch('ownerMobile') || jobCard?.ownerMobile || jobCard?.customer?.mobileNo || '—'}
                             </Typography>
@@ -1639,7 +1713,14 @@ export default function JobCardCreate() {
                       disabled={isBillingLocked}
                       subtotalLabel="Service Charges"
                       finalLabel="Grand Total"
+                      discountLabel={activeDiscountReason ? `Discount (${activeDiscountReason})` : 'Discount'}
+                      lockNotice={isFinalizedJobCard ? 'Billing finalized after payment/delivery' : (!isAdmin ? 'Auto-calculated & locked by Admin pricing policy' : '')}
                     />
+                    {isAdmin && (pricingPreview?.pricingMeta?.priceMultiplier || jobCard?.pricingMeta?.priceMultiplier) && Number(pricingPreview?.pricingMeta?.priceMultiplier ?? jobCard?.pricingMeta?.priceMultiplier) !== 1 && (
+                      <Typography variant="caption" color="error.main" fontWeight={700} display="block" sx={{ mt: 1 }}>
+                        Admin Multiplier Active: {pricingPreview?.pricingMeta?.priceMultiplier ?? jobCard?.pricingMeta?.priceMultiplier}x
+                      </Typography>
+                    )}
                   </Box>
 
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 4 }}>

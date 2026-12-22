@@ -6,6 +6,7 @@ import {
 } from '@mui/material';
 import { CreditCard, Banknote, Smartphone, Globe, CheckCircle2, X } from 'lucide-react';
 import Button from '../../components/common/Button';
+import CustomerCategoryBadge from '../../components/common/CustomerCategoryBadge';
 import { markAsPaid } from '../../api/cashierApi';
 
 const PAYMENT_MODES = [
@@ -73,9 +74,17 @@ export default function PaymentDetailDialog({ open, jobCard, onClose, onSuccess 
 
       <DialogContent sx={{ p: '24px' }}>
         <Box sx={{ mb: 3 }}>
-          <Typography sx={{ fontWeight: 700, fontSize: '0.95rem', color: '#0F172A', mb: 0.5 }}>
-            {jobCard.customer?.fullName}
-          </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 0.5 }}>
+            <Typography sx={{ fontWeight: 700, fontSize: '0.95rem', color: '#0F172A' }}>
+              {jobCard.customer?.fullName}
+            </Typography>
+            {jobCard.customer?.customerCategory && (
+              <CustomerCategoryBadge
+                category={jobCard.customer.customerCategory}
+                label={jobCard.customer.customerCategoryLabel}
+              />
+            )}
+          </Box>
           <Typography sx={{ color: '#64748B', fontSize: '0.825rem' }}>
             {jobCard.customer?.mobileNo} · {jobCard.vehicle?.makeModel}
           </Typography>

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import CustomerCategoryBadge from "../../components/common/CustomerCategoryBadge";
 import {
   Grid,
   Box,
@@ -126,7 +127,7 @@ export default function MechanicalQueue() {
     {
       header: "CUSTOMER",
       render: (row) => (
-        <Box>
+        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.35 }}>
           <Typography
             sx={{ fontWeight: 600, color: "#111827", fontSize: "0.875rem" }}
           >
@@ -135,6 +136,9 @@ export default function MechanicalQueue() {
           <Typography sx={{ fontSize: "0.75rem", color: "#6b7280" }}>
             {row.customer?.phone || row.phone}
           </Typography>
+          {(row.customer?.customerCategory || row.customerCategory) && (
+            <CustomerCategoryBadge category={row.customer?.customerCategory || row.customerCategory} />
+          )}
         </Box>
       ),
     },

@@ -8,6 +8,8 @@ import Loader from './Loader';
 import Button from './Button';
 import VehicleNumberPlate from './VehicleNumberPlate';
 import CustomerWhatsAppChatModal from '../chat/CustomerWhatsAppChatModal';
+import CustomerCategoryBadge from './CustomerCategoryBadge';
+import { extractAuthoritativeBillingSummary } from '../../utils/billingCalculations';
 import { formatDateTime, formatCurrency } from '../../utils/formatters';
 import { ROUTES } from '../../config/routes';
 
@@ -57,16 +59,14 @@ export default function JobCardDetailModal({
   const defaultServices = services.filter(s => !s.isAdditional);
   const additionalServices = services.filter(s => s.isAdditional);
 
-  const taxRate = jobCard?.billing?.taxRate ?? jobCard?.taxRate ?? 18;
-  const totalSubtotal = jobCard?.billing?.serviceSubtotal ?? jobCard?.serviceSubtotal ?? ((jobCard?.totalEstimate || 0) / (1 + taxRate / 100));
-  const approvedAdditionalTotal = additionalServices
-    .filter(s => s.status !== 'REJECTED')
-    .reduce((sum, s) => sum + s.price, 0);
-
-  const discountAmount = jobCard?.billing?.discountAmount ?? jobCard?.discountAmount ?? 0;
-  const taxableAmount = Math.max(0, totalSubtotal - discountAmount);
-  const totalTaxAmount = (taxableAmount * (taxRate / 100));
-  const totalGrandTotal = taxableAmount + totalTaxAmount;
+  const authoritativeBilling = extractAuthoritativeBillingSummary(jobCard);
+  const taxRate = authoritativeBilling.taxRate;
+  const totalSubtotal = authoritativeBilling.serviceSubtotal;
+  const discountAmount = authoritativeBilling.discountAmount;
+  const totalTaxAmount = authoritativeBilling.taxAmount;
+  const totalGrandTotal = authoritativeBilling.finalAmount;
+  const customerCategory = jobCard?.pricingMeta?.customerCategory || jobCard?.customer?.customerCategory;
+  const customerCategoryLabel = jobCard?.pricingMeta?.customerCategoryLabel || jobCard?.customer?.customerCategoryLabel;
 
   return (
     <>
@@ -175,6 +175,7 @@ export default function JobCardDetailModal({
                       <Typography variant="body2" fontWeight={700} sx={{ color: '#1E293B' }}>
                         {customerMobile}
                       </Typography>
+                      <CustomerCategoryBadge category={customerCategory} label={customerCategoryLabel} />
                       {customerMobile && customerMobile !== '—' && (
                         <Box
                           component="button"
@@ -429,7 +430,7 @@ export default function JobCardDetailModal({
                 {discountAmount > 0 && (
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <Typography variant="body2" sx={{ color: '#94A3B8', fontWeight: 500 }}>
-                      Discount
+                      Discount {authoritativeBilling.discountReason ? `(${authoritativeBilling.discountReason})` : ''}
                     </Typography>
                     <Typography variant="body2" sx={{ color: '#34D399', fontWeight: 600 }}>
                       -{formatCurrency(discountAmount)}
