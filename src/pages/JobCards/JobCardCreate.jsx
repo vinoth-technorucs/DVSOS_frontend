@@ -755,6 +755,78 @@ export default function JobCardCreate() {
     });
   };
 
+  const currentJcStatusCode = String(jobCard?.currentStatus?.statusCode || jobCard?.currentStatus?.code || '').toUpperCase();
+  const isFinalizedJobCard = isEditMode && (
+    currentJcStatusCode === 'PAYMENT_DONE'
+    || currentJcStatusCode.includes('DELIVERED')
+    || currentJcStatusCode === 'REJECTED'
+  );
+  const isBillingLocked = isFinalizedJobCard || !isAdmin || (isEditMode && !canUpdateJobCards);
+  const selectedServicesFingerprint = selectedServices
+    .filter((s) => !isServiceRejectedOrCancelled(s))
+    .map((s) => `${s.jobCardServiceId || ''}:${s.serviceItemId || s.id}:${s.quantity || 1}`)
+    .join('|');
+
+  useEffect(() => {
+    if (!customerIdForPricing || isFinalizedJobCard) return;
+    if (isAdmin && isEditMode && pricingPreview) return;
+
+    let cancelled = false;
+    const payload = {
+      customerId: Number(customerIdForPricing),
+      ...(jobCard?.id ? { jobCardId: Number(jobCard.id) } : {}),
+      serviceItems: selectedServices
+        .filter((s) => !isServiceRejectedOrCancelled(s))
+        .map((s) => ({
+          jobCardServiceId: s.jobCardServiceId || null,
+          serviceItemId: Number(s.serviceItemId || s.id),
+          serviceName: s.name,
+          quantity: Math.max(1, Number(s.quantity || 1)),
+        })),
+    };
+
+    customerPricingApi.previewPricing(payload)
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data;
+        if (!data) return;
+        setPricingPreview(data);
+
+        if (!isAdmin) {
+          setBillingState({
+            manualSubtotal: '',
+            discountAmount: String(Number(data.discountAmount ?? 0)),
+            taxRate: String(Number(data.taxRate ?? 0)),
+            manualTaxAmount: '',
+            manualFinalAmount: '',
+          });
+
+          if (Array.isArray(data.services) && data.services.length > 0) {
+            const byJcId = new Map(data.services.filter((s) => s.jobCardServiceId).map((s) => [s.jobCardServiceId, s.price]));
+            const byItemId = new Map(data.services.map((s) => [s.serviceItemId, s.price]));
+            setSelectedServices((prev) => {
+              let changed = false;
+              const next = prev.map((srv) => {
+                const nextPrice = (srv.jobCardServiceId && byJcId.get(srv.jobCardServiceId))
+                  ?? byItemId.get(Number(srv.serviceItemId || srv.id));
+                if (nextPrice !== undefined && Number(srv.price) !== Number(nextPrice)) {
+                  changed = true;
+                  return { ...srv, price: Number(nextPrice) };
+                }
+                return srv;
+              });
+              return changed ? next : prev;
+            });
+          }
+        }
+      })
+      .catch(() => { });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [customerIdForPricing, isFinalizedJobCard, isAdmin, isEditMode, jobCard?.id, selectedServicesFingerprint]);
+
   if (isEditMode && isJobCardLoading) {
     return <Loader text="Loading job card details..." />;
   }
@@ -838,78 +910,6 @@ export default function JobCardCreate() {
       setIsSearching(false);
     }
   };
-
-  const currentJcStatusCode = String(jobCard?.currentStatus?.statusCode || jobCard?.currentStatus?.code || '').toUpperCase();
-  const isFinalizedJobCard = isEditMode && (
-    currentJcStatusCode === 'PAYMENT_DONE'
-    || currentJcStatusCode.includes('DELIVERED')
-    || currentJcStatusCode === 'REJECTED'
-  );
-  const isBillingLocked = isFinalizedJobCard || !isAdmin || (isEditMode && !canUpdateJobCards);
-  const selectedServicesFingerprint = selectedServices
-    .filter((s) => !isServiceRejectedOrCancelled(s))
-    .map((s) => `${s.jobCardServiceId || ''}:${s.serviceItemId || s.id}:${s.quantity || 1}`)
-    .join('|');
-
-  useEffect(() => {
-    if (!customerIdForPricing || isFinalizedJobCard) return;
-    if (isAdmin && isEditMode && pricingPreview) return;
-
-    let cancelled = false;
-    const payload = {
-      customerId: Number(customerIdForPricing),
-      ...(jobCard?.id ? { jobCardId: Number(jobCard.id) } : {}),
-      serviceItems: selectedServices
-        .filter((s) => !isServiceRejectedOrCancelled(s))
-        .map((s) => ({
-          jobCardServiceId: s.jobCardServiceId || null,
-          serviceItemId: Number(s.serviceItemId || s.id),
-          serviceName: s.name,
-          quantity: Math.max(1, Number(s.quantity || 1)),
-        })),
-    };
-
-    customerPricingApi.previewPricing(payload)
-      .then((res) => {
-        if (cancelled) return;
-        const data = res?.data;
-        if (!data) return;
-        setPricingPreview(data);
-
-        if (!isAdmin) {
-          setBillingState({
-            manualSubtotal: '',
-            discountAmount: String(Number(data.discountAmount ?? 0)),
-            taxRate: String(Number(data.taxRate ?? 0)),
-            manualTaxAmount: '',
-            manualFinalAmount: '',
-          });
-
-          if (Array.isArray(data.services) && data.services.length > 0) {
-            const byJcId = new Map(data.services.filter((s) => s.jobCardServiceId).map((s) => [s.jobCardServiceId, s.price]));
-            const byItemId = new Map(data.services.map((s) => [s.serviceItemId, s.price]));
-            setSelectedServices((prev) => {
-              let changed = false;
-              const next = prev.map((srv) => {
-                const nextPrice = (srv.jobCardServiceId && byJcId.get(srv.jobCardServiceId))
-                  ?? byItemId.get(Number(srv.serviceItemId || srv.id));
-                if (nextPrice !== undefined && Number(srv.price) !== Number(nextPrice)) {
-                  changed = true;
-                  return { ...srv, price: Number(nextPrice) };
-                }
-                return srv;
-              });
-              return changed ? next : prev;
-            });
-          }
-        }
-      })
-      .catch(() => { });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [customerIdForPricing, isFinalizedJobCard, isAdmin, isEditMode, jobCard?.id, selectedServicesFingerprint]);
 
   const billingTotals = computeBillingTotals({
     itemsSubtotal: subtotal,
