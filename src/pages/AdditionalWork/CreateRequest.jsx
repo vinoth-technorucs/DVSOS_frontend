@@ -746,33 +746,11 @@ export function AdditionalWorkRequestScreen({
                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
                       <Grid container spacing={1}>
                         <Grid item xs={5}>
-                          <Typography variant="body2" color="text.secondary" fontWeight={500}>Make/Model:</Typography>
+                          <Typography variant="body2" color="text.secondary" fontWeight={500}>Model:</Typography>
                         </Grid>
                         <Grid item xs={7}>
                           <Typography variant="body2" fontWeight={700} sx={{ color: '#0f172a' }}>
                             {jobCard.makeModel || '—'}
-                          </Typography>
-                        </Grid>
-                      </Grid>
-
-                      <Grid container spacing={1}>
-                        <Grid item xs={5}>
-                          <Typography variant="body2" color="text.secondary" fontWeight={500}>Colour:</Typography>
-                        </Grid>
-                        <Grid item xs={7}>
-                          <Typography variant="body2" fontWeight={600} sx={{ color: '#334155' }}>
-                            {jobCard.vehicleColor || jobCard.color || 'White'}
-                          </Typography>
-                        </Grid>
-                      </Grid>
-
-                      <Grid container spacing={1}>
-                        <Grid item xs={5}>
-                          <Typography variant="body2" color="text.secondary" fontWeight={500}>Fuel:</Typography>
-                        </Grid>
-                        <Grid item xs={7}>
-                          <Typography variant="body2" fontWeight={600} sx={{ color: '#334155' }}>
-                            {jobCard.fuelType || 'Petrol'}
                           </Typography>
                         </Grid>
                       </Grid>

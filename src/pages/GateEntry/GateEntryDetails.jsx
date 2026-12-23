@@ -78,7 +78,7 @@ export default function GateEntryDetails() {
               <Box sx={{ mt: 0.5 }}><code className={styles.vehicleNum}>{vehicle.vehicleNumber}</code></Box>
             </Grid>
             <Grid item xs={12} md={4}>
-              <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ textTransform: 'uppercase' }}>Make & Model</Typography>
+              <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ textTransform: 'uppercase' }}>Model</Typography>
               <Typography variant="body1" fontWeight={600} sx={{ mt: 0.5 }}>{vehicle.makeModel}</Typography>
             </Grid>
             <Grid item xs={12} md={4}>

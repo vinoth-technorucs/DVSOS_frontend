@@ -31,9 +31,7 @@ export default function JobCardDetailModal({
     navigate(`${ROUTES.JOB_CARDS}/view/${jobCard?.slug || jobCard?.id || jobCardId}`);
   };
 
-  const vehicleBrandModel = jobCard?.vehicle
-    ? [jobCard.vehicle.brand?.name, jobCard.vehicle.model, jobCard.vehicle.variant].filter(Boolean).join(' ')
-    : jobCard?.makeModel || jobCard?.vehicleModel || '—';
+  const vehicleBrandModel = jobCard?.vehicle?.model || jobCard?.makeModel || jobCard?.vehicleModel || '—';
 
   const customerName = jobCard?.customer?.fullName || jobCard?.ownerName || 'Unknown';
   const customerMobile = jobCard?.customer?.mobileNo || jobCard?.ownerMobile || jobCard?.mobile || '—';
@@ -152,7 +150,7 @@ export default function JobCardDetailModal({
                   </Grid>
                   <Grid item xs={12} sm={6}>
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
-                      Brand & Model
+                      Model
                     </Typography>
                     <Typography variant="body2" fontWeight={700} sx={{ color: '#1E293B' }}>
                       {vehicleBrandModel}

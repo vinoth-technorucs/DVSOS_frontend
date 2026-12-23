@@ -1,5 +1,5 @@
 import { Box, Card, Grid, Typography } from '@mui/material';
-import { ArrowLeft, Car, Clock, Edit3, Fuel, History, Phone, User } from 'lucide-react';
+import { ArrowLeft, Car, Clock, Phone, User } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Button from '../../components/common/Button';
 import PageHeader from '../../components/shared/PageHeader';
@@ -33,12 +33,10 @@ export default function VehicleDetailPage() {
   const displayVehicle = {
     ...vehicle,
     vehicleNumber: vehicle.registrationNo || vehicle.vehicleNumber || 'Unknown',
-    makeModel: (vehicle.brand?.name ? `${vehicle.brand.name} ${vehicle.model || ''}` : vehicle.makeModel) || 'Unknown Make/Model',
+    makeModel: vehicle.model || vehicle.makeModel || 'Unknown Model',
     ownerName: vehicle.customer?.fullName || vehicle.ownerName || 'Unknown Owner',
     mobile: vehicle.customer?.mobileNo || vehicle.mobile || 'Unknown Mobile',
-    entryTime: vehicle.createdAt || vehicle.entryTime,
-    type: vehicle.variant || vehicle.type || 'Unknown Type',
-    fuelType: vehicle.fuelType || 'Unknown Fuel'
+    entryTime: vehicle.createdAt || vehicle.entryTime
   };
 
   const vehiclePhotos = (displayVehicle.images || []).filter((img) => {
@@ -105,20 +103,10 @@ export default function VehicleDetailPage() {
               <Typography variant="h5" sx={{
                 fontWeight: 800,
                 color: '#0F172A',
-                fontFamily: "'Inter', sans-serif', sans-serif",
-                mb: 0.5
-              }}>
-                {displayVehicle.makeModel}
-              </Typography>
-
-              <Typography variant="body2" sx={{
-                fontWeight: 700,
-                color: '#64748B',
-                letterSpacing: '0.05em',
-                textTransform: 'uppercase',
+                fontFamily: "'Inter', sans-serif",
                 mb: 4
               }}>
-                {displayVehicle.type} • {displayVehicle.fuelType}
+                {displayVehicle.makeModel}
               </Typography>
             </Box>
 
@@ -144,36 +132,16 @@ export default function VehicleDetailPage() {
                 </Box>
               </Box>
               {/* Item 3 */}
-              <Box sx={{ p: 2.5, borderBottom: '1px solid #F1F5F9', borderRight: { sm: '1px solid #F1F5F9' }, display: 'flex', alignItems: 'center', gap: 2 }}>
-                <Box sx={{ width: 42, height: 42, borderRadius: 2, bgcolor: '#EFF6FF', color: '#3B82F6', display: 'grid', placeItems: 'center' }}>
-                  <Car size={20} />
-                </Box>
-                <Box>
-                  <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', fontSize: '0.65rem' }}>Make & Model</Typography>
-                  <Typography variant="body2" sx={{ color: '#0F172A', fontWeight: 800, fontSize: '0.875rem' }}>{displayVehicle.makeModel}</Typography>
-                </Box>
-              </Box>
-              {/* Item 4 */}
-              <Box sx={{ p: 2.5, borderBottom: '1px solid #F1F5F9', display: 'flex', alignItems: 'center', gap: 2 }}>
-                <Box sx={{ width: 42, height: 42, borderRadius: 2, bgcolor: '#EFF6FF', color: '#3B82F6', display: 'grid', placeItems: 'center' }}>
-                  <Fuel size={20} />
-                </Box>
-                <Box>
-                  <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', fontSize: '0.65rem' }}>Fuel Type</Typography>
-                  <Typography variant="body2" sx={{ color: '#0F172A', fontWeight: 800, fontSize: '0.875rem' }}>{displayVehicle.fuelType}</Typography>
-                </Box>
-              </Box>
-              {/* Item 5 */}
               <Box sx={{ p: 2.5, borderBottom: { xs: '1px solid #F1F5F9', sm: 'none' }, borderRight: { sm: '1px solid #F1F5F9' }, display: 'flex', alignItems: 'center', gap: 2 }}>
                 <Box sx={{ width: 42, height: 42, borderRadius: 2, bgcolor: '#EFF6FF', color: '#3B82F6', display: 'grid', placeItems: 'center' }}>
                   <Car size={20} />
                 </Box>
                 <Box>
-                  <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', fontSize: '0.65rem' }}>Vehicle Type</Typography>
-                  <Typography variant="body2" sx={{ color: '#0F172A', fontWeight: 800, fontSize: '0.875rem' }}>{displayVehicle.type}</Typography>
+                  <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', fontSize: '0.65rem' }}>Model</Typography>
+                  <Typography variant="body2" sx={{ color: '#0F172A', fontWeight: 800, fontSize: '0.875rem' }}>{displayVehicle.makeModel}</Typography>
                 </Box>
               </Box>
-              {/* Item 6 */}
+              {/* Item 4 */}
               <Box sx={{ p: 2.5, display: 'flex', alignItems: 'center', gap: 2 }}>
                 <Box sx={{ width: 42, height: 42, borderRadius: 2, bgcolor: '#EFF6FF', color: '#3B82F6', display: 'grid', placeItems: 'center' }}>
                   <Clock size={20} />

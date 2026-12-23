@@ -95,8 +95,7 @@ export default function AdvisorDashboard() {
       const name = String(item.customer?.name || '').toLowerCase();
       const mobile = String(item.customer?.mobileNo || '').toLowerCase();
       const model = String(item.vehicle?.model || '').toLowerCase();
-      const brand = String(item.vehicle?.brand?.name || '').toLowerCase();
-      return reg.includes(q) || name.includes(q) || mobile.includes(q) || model.includes(q) || brand.includes(q);
+      return reg.includes(q) || name.includes(q) || mobile.includes(q) || model.includes(q);
     });
   }, [entries, search, entryTypeFilter]);
 
@@ -180,7 +179,7 @@ export default function AdvisorDashboard() {
           {filteredEntries.map((entry) => {
             const typeKey = String(entry.entryType || 'service').toLowerCase();
             const typeStyle = ENTRY_TYPE_COLORS[typeKey] || ENTRY_TYPE_COLORS.service;
-            const makeModel = [entry.vehicle?.brand?.name, entry.vehicle?.model, entry.vehicle?.variant].filter(Boolean).join(' ') || 'Vehicle';
+            const makeModel = entry.vehicle?.model || 'Vehicle';
 
             return (
               <Grid item xs={12} sm={6} lg={4} key={entry.id}>

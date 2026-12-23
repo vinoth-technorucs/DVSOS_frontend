@@ -219,7 +219,7 @@ export default function GateEntryList({ onAddClick, onViewClick, onEntryClick })
     },
     { header: 'Owner Name', accessor: 'ownerName', sortable: false },
     { header: 'Mobile', accessor: 'mobile', sortable: false },
-    { header: 'Brand & Model', accessor: 'makeModel', sortable: false },
+    { header: 'Model', accessor: 'makeModel', sortable: false },
     {
       header: 'Assigned Advisor',
       sortable: false,

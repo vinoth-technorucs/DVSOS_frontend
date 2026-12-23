@@ -289,7 +289,7 @@ export default function JobCardCreate() {
       setValue('vehicleNumber', jobCard.vehicleNumber || vehicle.registrationNo || vehicle.registrationNumber || '');
       setValue('ownerName', jobCard.ownerName || customer.fullName || customer.name || '');
       setValue('ownerMobile', jobCard.ownerMobile || jobCard.mobile || customer.mobileNo || '');
-      setValue('makeModel', jobCard.makeModel || [vehicle.brand?.name, vehicle.model].filter(Boolean).join(' ') || vehicle.model || '');
+      setValue('makeModel', jobCard.makeModel || vehicle.model || '');
       setValue('serviceType', jobCard.serviceType || firstCategory || '');
       setValue('priority', jobCard.priority || 'NORMAL');
       setValue('estimatedCost', jobCard.estimatedCost || jobCard.finalAmount || jobCard.totalEstimate || '');
@@ -1366,33 +1366,11 @@ export default function JobCardCreate() {
                         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
                           <Grid container spacing={1}>
                             <Grid item xs={5}>
-                              <Typography variant="body2" color="text.secondary" fontWeight={500}>Make/Model:</Typography>
+                              <Typography variant="body2" color="text.secondary" fontWeight={500}>Model:</Typography>
                             </Grid>
                             <Grid item xs={7}>
                               <Typography variant="body2" fontWeight={700} sx={{ color: '#0f172a' }}>
                                 {watch('makeModel') || jobCard?.makeModel || '—'}
-                              </Typography>
-                            </Grid>
-                          </Grid>
-
-                          <Grid container spacing={1}>
-                            <Grid item xs={5}>
-                              <Typography variant="body2" color="text.secondary" fontWeight={500}>Colour:</Typography>
-                            </Grid>
-                            <Grid item xs={7}>
-                              <Typography variant="body2" fontWeight={600} sx={{ color: '#334155' }}>
-                                {jobCard?.vehicle?.color || jobCard?.vehicleColor || jobCard?.color || 'White'}
-                              </Typography>
-                            </Grid>
-                          </Grid>
-
-                          <Grid container spacing={1}>
-                            <Grid item xs={5}>
-                              <Typography variant="body2" color="text.secondary" fontWeight={500}>Fuel:</Typography>
-                            </Grid>
-                            <Grid item xs={7}>
-                              <Typography variant="body2" fontWeight={600} sx={{ color: '#334155' }}>
-                                {jobCard?.vehicle?.fuelType || jobCard?.fuelType || 'Petrol'}
                               </Typography>
                             </Grid>
                           </Grid>
@@ -1457,7 +1435,7 @@ export default function JobCardCreate() {
                         </Box>
                       </Grid>
                       <Grid item xs={12} md={6}>
-                        <RHFTextField name="makeModel" label="Brand & Model" placeholder="e.g. Hyundai Creta" required />
+                        <RHFTextField name="makeModel" label="Model" placeholder="e.g. Hyundai Creta" required />
                       </Grid>
                     </Grid>
 

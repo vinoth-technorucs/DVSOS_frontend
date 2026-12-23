@@ -255,10 +255,7 @@ export default function JobCardDetailPage() {
     );
   }
 
-  const vehicleBrandModel = [
-    jobCard.vehicle?.brand?.name,
-    jobCard.vehicle?.model
-  ].filter(Boolean).join(' ');
+  const vehicleBrandModel = jobCard.vehicle?.model || jobCard.makeModel || jobCard.vehicleModel || '-';
   const complaintText = String(jobCard.customerComplaint || '').trim();
   const additionalNotesText = String(jobCard.additionalNotes || '').trim();
   const legacyNotesText = !complaintText && !additionalNotesText ? String(jobCard.notes || '').trim() : '';
@@ -914,7 +911,7 @@ export default function JobCardDetailPage() {
             {displayJobCard.vehicleNumber} — {displayJobCard.ownerName}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, mt: 0.25 }}>
-            Job Card: <strong>{displayJobCard.id}</strong>{' · '}{displayJobCard.vehicleBrandModel} {jobCard.vehicle?.color ? `· ${jobCard.vehicle.color}` : ''} {jobCard.vehicle?.fuelType ? `· ${jobCard.vehicle.fuelType}` : ''}{' · '}Created on {formatDateTime(displayJobCard.createdAt)}
+            Job Card: <strong>{displayJobCard.id}</strong>{' · '}{displayJobCard.vehicleBrandModel}{' · '}Created on {formatDateTime(displayJobCard.createdAt)}
           </Typography>
         </Box>
         <BackButton
@@ -1038,32 +1035,10 @@ export default function JobCardDetailPage() {
                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
                       <Grid container spacing={1}>
                         <Grid item xs={5}>
-                          <Typography variant="body2" color="text.secondary" fontWeight={500}>Make/Model:</Typography>
+                          <Typography variant="body2" color="text.secondary" fontWeight={500}>Model:</Typography>
                         </Grid>
                         <Grid item xs={7}>
                           <Typography variant="body2" fontWeight={700} sx={{ color: '#0f172a' }}>{displayJobCard.vehicleBrandModel}</Typography>
-                        </Grid>
-                      </Grid>
-
-                      <Grid container spacing={1}>
-                        <Grid item xs={5}>
-                          <Typography variant="body2" color="text.secondary" fontWeight={500}>Colour:</Typography>
-                        </Grid>
-                        <Grid item xs={7}>
-                          <Typography variant="body2" fontWeight={600} sx={{ color: '#334155' }}>
-                            {jobCard.vehicle?.color || jobCard.vehicleColor || jobCard.color || 'White'}
-                          </Typography>
-                        </Grid>
-                      </Grid>
-
-                      <Grid container spacing={1}>
-                        <Grid item xs={5}>
-                          <Typography variant="body2" color="text.secondary" fontWeight={500}>Fuel:</Typography>
-                        </Grid>
-                        <Grid item xs={7}>
-                          <Typography variant="body2" fontWeight={600} sx={{ color: '#334155' }}>
-                            {jobCard.vehicle?.fuelType || jobCard.fuelType || 'Petrol'}
-                          </Typography>
                         </Grid>
                       </Grid>
 

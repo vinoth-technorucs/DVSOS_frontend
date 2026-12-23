@@ -9,7 +9,7 @@ import RHFTextField from '../../components/form/RHFTextField';
 import RHFSelect from '../../components/form/RHFSelect';
 import Loader from '../../components/common/Loader';
 import { toastSuccess } from '../../notifications/toast';
-import { useVehicle, useBrandDropdown } from '../../queries/useDataQueries';
+import { useVehicle } from '../../queries/useDataQueries';
 import { useUpdateVehicle } from '../../mutations/useDataMutations';
 import { ROUTES } from '../../config/routes';
 import { z } from 'zod';
@@ -18,10 +18,7 @@ import { commonValidations } from '../../validations/commonSchema';
 
 const schema = z.object({
   vehicleNumber: commonValidations.vehicleNumber,
-  brand: commonValidations.requiredUnionId('Brand'),
   makeModel: commonValidations.alphaNumeric('Model', 50),
-  type: commonValidations.optionalString,
-  fuelType: commonValidations.alphaNumeric('Fuel Type'),
   status: commonValidations.requiredString('Status'),
   ownerName: commonValidations.lettersOnly('Owner Name', 50),
   mobile: commonValidations.mobile,
@@ -32,9 +29,6 @@ export default function VehicleEditPage() {
   const identifier = slug || id;
   const navigate = useNavigate();
   const { data: vehicle, isLoading } = useVehicle(identifier);
-  const { data: brandsResponse, isLoading: isBrandsLoading } = useBrandDropdown();
-
-  const brandOptions = brandsResponse?.brands?.map(b => ({ value: b.id, label: b.name })) || [];
 
   const methods = useForm({
     mode: 'onChange',
@@ -43,11 +37,8 @@ export default function VehicleEditPage() {
       vehicleNumber: '',
       ownerName: '',
       mobile: '',
-      brand: '',
       makeModel: '',
       status: '',
-      type: '',
-      fuelType: '',
     },
   });
 
@@ -59,11 +50,8 @@ export default function VehicleEditPage() {
         vehicleNumber: vehicle.registrationNo || vehicle.vehicleNumber || '',
         ownerName: vehicle.customer?.fullName || vehicle.ownerName || '',
         mobile: vehicle.customer?.mobileNo || vehicle.mobile || '',
-        brand: vehicle.brandId || '',
         makeModel: vehicle.model || vehicle.makeModel || '',
         status: vehicle.isActive === false ? 'INACTIVE' : 'ACTIVE',
-        type: vehicle.variant || vehicle.type || '',
-        fuelType: vehicle.fuelType || '',
       });
     }
   }, [reset, vehicle]);
@@ -112,16 +100,7 @@ export default function VehicleEditPage() {
                 />
               </Grid>
               <Grid item xs={12} md={6}>
-                <RHFSelect name="brand" label="Brand" options={brandOptions} required />
-              </Grid>
-              <Grid item xs={12} md={6}>
                 <RHFTextField name="makeModel" label="Model" required />
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <RHFTextField name="type" label="Vehicle Type" placeholder="Enter vehicle type" />
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <RHFTextField name="fuelType" label="Fuel Type" placeholder="Enter fuel type" required />
               </Grid>
               <Grid item xs={12} md={6}>
                 <RHFSelect name="status" label="Status" options={[
