@@ -623,7 +623,7 @@ export default function GateEntryList({ onAddClick, onViewClick, onEntryClick })
                     ) : (
                       advisorsList.map((adv) => (
                         <MenuItem key={adv.id} value={String(adv.id)}>
-                          {adv.fullName} — {adv.pendingCount} pending ({adv.loggedInToday ? 'Online today' : 'Not logged in yet'})
+                          {adv.fullName} — {adv.totalCount ?? adv.pendingCount} total ({adv.jobCardCount ?? 0} job cards, {adv.pendingCount ?? 0} pending) • {adv.loggedInToday ? 'Online today' : 'Not logged in yet'}
                         </MenuItem>
                       ))
                     )}
