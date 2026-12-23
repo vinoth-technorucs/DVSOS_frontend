@@ -53,7 +53,21 @@ export default function ServiceItemForm() {
     }
   });
 
-  const { handleSubmit, reset } = methods;
+  const { handleSubmit, reset, setError, clearErrors, watch, getFieldState } = methods;
+
+  useEffect(() => {
+    const subscription = watch((_value, { name: changedField }) => {
+      if (changedField === 'name' || changedField === 'model') {
+        if (getFieldState('name').error?.type === 'server') {
+          clearErrors('name');
+        }
+        if (getFieldState('model').error?.type === 'server') {
+          clearErrors('model');
+        }
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [watch, getFieldState, clearErrors]);
 
   useEffect(() => {
     const fetchCategories = async () => {
@@ -101,10 +115,12 @@ export default function ServiceItemForm() {
   const onSubmit = async (data) => {
     setSaving(true);
     try {
+      const normalizedName = data.name.trim().replace(/\s+/g, ' ');
+      const normalizedModel = data.model ? data.model.trim().replace(/\s+/g, ' ') : '';
       const payload = {
         categoryId: data.categoryId,
-        name: data.name,
-        model: data.model ? data.model.trim() : null,
+        name: normalizedName,
+        model: normalizedModel || null,
         description: data.description,
         defaultPrice: data.defaultPrice,
         estimatedMinutes: data.estimatedMinutes
@@ -112,14 +128,25 @@ export default function ServiceItemForm() {
 
       if (isEdit) {
         await updateServiceItemApi(itemIdentifier, payload);
-        toastSuccess(`Service Item "${data.name}" updated successfully.`);
+        toastSuccess(`Service Item "${normalizedName}" updated successfully.`);
       } else {
         await createServiceItemApi(payload);
-        toastSuccess(`Service Item "${data.name}" created successfully.`);
+        toastSuccess(`Service Item "${normalizedName}" created successfully.`);
       }
       navigate(ROUTES.ADMIN_MASTER_ITEMS);
     } catch (error) {
-      toastError(error?.response?.data?.message || 'Failed to save service item');
+      const errorMessage = error?.response?.data?.message || 'Failed to save service item';
+      const isDuplicateError =
+        error?.response?.status === 409 &&
+        (error?.response?.data?.data?.code === 'DUPLICATE_SERVICE_ITEM' ||
+          /already exists/i.test(errorMessage));
+
+      if (isDuplicateError) {
+        setError('name', { type: 'server', message: errorMessage });
+        setError('model', { type: 'server', message: 'Use a different model or service item name' });
+      }
+
+      toastError(errorMessage);
     } finally {
       setSaving(false);
     }
